@@ -1,0 +1,18 @@
+# Compiled C/C++ binaries
+*.exe
+*.obj
+*.o
+*.out
+
+# .NET / C# build outputs
+bin/
+obj/
+.runner_build/
+
+# Java build outputs
+*.class
+.build/
+
+# Python caches
+__pycache__/
+*.pyc
