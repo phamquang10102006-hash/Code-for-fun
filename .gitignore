@@ -16,3 +16,26 @@ obj/
 # Python caches
 __pycache__/
 *.pyc
+
+# Environment & secrets
+.env
+*.local
+
+# Python virtual environments & packaging
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+
+# Java / Maven / Gradle / IDE
+target/
+.gradle/
+.idea/
+*.iml
+
+# .NET / Visual Studio / WinUI
+*.user
+*.suo
+.vs/
