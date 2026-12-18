@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản Lý Sở Thích Theo Chỉ Mục</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">★</div>
+        <div>
+          <h1>Quản Lý Sở Thích Theo Chỉ Mục</h1>
+          <p class="subtitle">PostgreSQL Docker (UTC) · Đồng bộ thời gian thực cùng C++ CLI &amp; Python</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="dbStatusBadge" class="status-pill status-loading">Đang kiểm tra DB...</span>
+        <a class="btn btn-secondary" href="/api/export/json">Xuất JSON</a>
+        <a class="btn btn-secondary" href="/api/export/csv">Xuất CSV</a>
+        <button id="btnOpenImport" class="btn btn-secondary" type="button">Nhập File</button>
+        <button id="btnOpenMaintenance" class="btn btn-secondary" type="button">Chuẩn hóa / Dọn dẹp</button>
+        <button id="btnRefreshAll" class="btn btn-ghost" type="button" title="Làm mới dữ liệu">↻</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="panel sidebar">
+        <div class="panel-header">
+          <h2>Chỉ mục</h2>
+          <span id="categoryCountBadge" class="count-chip">0</span>
+        </div>
+
+        <form id="addCategoryForm" class="inline-form">
+          <input
+            id="newCategoryName"
+            type="text"
+            maxlength="150"
+            placeholder="Tên chỉ mục mới (vd: Game, Tài khoản...)"
+            autocomplete="off"
+          />
+          <button class="btn btn-primary" type="submit">+ Thêm</button>
+        </form>
+
+        <input
+          id="categorySearchInput"
+          class="search-input"
+          type="search"
+          placeholder="Tìm chỉ mục..."
+        />
+
+        <ul id="categoryList" class="category-list"></ul>
+      </aside>
+
+      <section class="panel detail-panel">
+        <div id="emptySelectionState" class="empty-state">
+          <div class="empty-icon">📂</div>
+          <h3>Chọn một chỉ mục để xem thành phần</h3>
+          <p>Bạn có thể tạo chỉ mục mới ở cột bên trái hoặc nhập dữ liệu từ tệp JSON/CSV.</p>
+        </div>
+
+        <div id="categoryDetailView" class="detail-view hidden">
+          <div class="detail-header">
+            <div>
+              <div class="detail-title-row">
+                <h2 id="selectedCategoryTitle">—</h2>
+                <span id="selectedCategoryMetaId" class="meta-tag">#0</span>
+              </div>
+              <p id="selectedCategoryTimestamps" class="meta-sub"></p>
+            </div>
+            <div class="detail-header-actions">
+              <button id="btnRenameSelectedCategory" class="btn btn-secondary" type="button">Sửa tên</button>
+              <button id="btnDeleteSelectedCategory" class="btn btn-danger" type="button">Xóa chỉ mục</button>
+            </div>
+          </div>
+
+          <form id="addItemForm" class="item-create-card">
+            <div class="item-create-top">
+              <select id="newItemType" class="type-select" aria-label="Loại thành phần">
+                <option value="note">1. Ghi chú</option>
+                <option value="account">2. Tài khoản</option>
+              </select>
+              <input
+                id="newItemName"
+                type="text"
+                maxlength="200"
+                placeholder="Tên thành phần mới (vd: Steam, Hollow Knight...)"
+                autocomplete="off"
+              />
+              <button class="btn btn-primary" type="submit">+ Thêm thành phần</button>
+            </div>
+
+            <div id="newAccountFields" class="account-fields hidden">
+              <input
+                id="newItemUsername"
+                type="text"
+                maxlength="200"
+                placeholder="Tên đăng nhập / Email..."
+                autocomplete="off"
+              />
+              <div class="password-input-wrap">
+                <input
+                  id="newItemPassword"
+                  type="password"
+                  placeholder="Mật khẩu..."
+                  autocomplete="new-password"
+                />
+                <button id="btnToggleNewPwd" class="btn btn-ghost btn-sm" type="button">Hiện</button>
+              </div>
+            </div>
+
+            <input
+              id="newItemNote"
+              type="text"
+              placeholder="Ghi chú (tùy chọn)..."
+              autocomplete="off"
+            />
+          </form>
+
+          <div class="items-toolbar">
+            <div class="items-filters">
+              <input
+                id="itemSearchInput"
+                class="search-input"
+                type="search"
+                placeholder="Tìm tên, username hoặc ghi chú..."
+              />
+              <select id="itemTypeFilter" class="type-select" aria-label="Lọc theo loại">
+                <option value="">Tất cả loại</option>
+                <option value="note">Chỉ Ghi chú</option>
+                <option value="account">Chỉ Tài khoản</option>
+              </select>
+            </div>
+            <span id="itemCountText" class="muted-label">0 thành phần</span>
+          </div>
+
+          <div class="table-wrap">
+            <table class="items-table">
+              <thead>
+                <tr>
+                  <th style="width: 60px;">ID</th>
+                  <th style="width: 110px;">Loại</th>
+                  <th>Tên thành phần</th>
+                  <th>Chi tiết / Tài khoản</th>
+                  <th style="width: 170px;">Cập nhật (UTC)</th>
+                  <th style="width: 135px; text-align: right;">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="itemsTableBody"></tbody>
+            </table>
+            <div id="noItemsBox" class="empty-items hidden">
+              Chưa có thành phần nào khớp trong chỉ mục này.
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal Sửa / Xác nhận -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3 id="modalTitle">Tiêu đề</h3>
+        <button id="modalCloseBtn" class="btn btn-ghost" type="button">✕</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

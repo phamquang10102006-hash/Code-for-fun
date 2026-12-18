@@ -1,0 +1,33 @@
+# Biến môi trường local
+.env
+.env.*.local
+
+# Build C++
+cpp/build/
+build/
+*.exe
+*.obj
+*.o
+*.out
+*.pdb
+*.ilk
+CMakeUserPresets.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Dữ liệu xuất/nhập tạm
+data/*.csv
+data/*.json
+
+# IDE / OS
+.vscode/
+.vs/
+.idea/
+.DS_Store
+Thumbs.db

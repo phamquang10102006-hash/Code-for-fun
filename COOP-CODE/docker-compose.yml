@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: coop_favorites_postgres
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-favorites_db}
+      POSTGRES_USER: ${POSTGRES_USER:-favorites_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-favorites_pass_dev}
+      TZ: ${TZ:-UTC}
+      PGTZ: ${PGTZ:-UTC}
+    command: ["postgres", "-c", "timezone=UTC"]
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - favorites_pg_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-favorites_user} -d $${POSTGRES_DB:-favorites_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  favorites_pg_data:
+    name: coop_favorites_pg_data
