@@ -39,3 +39,7 @@ target/
 *.user
 *.suo
 .vs/
+
+# Game local save files
+Python/clicker_save.json
+Python/*.json.tmp
