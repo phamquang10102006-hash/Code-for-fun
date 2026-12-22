@@ -1,4 +1,4 @@
-"""BoardManager: grid storage, validation, row collapse, and serialization."""
+"""BoardManager: grid storage, cleared-cell footprint tracking, row collapse, and serialization."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ class BoardValidationError(ValueError):
 
 
 class BoardManager:
-    """Manages a rectangular grid of digits (1-9) and empty cells (None)."""
+    """Manages a rectangular grid of digits (1-9), empty cells (None), and cleared/used footprints."""
 
     MIN_VALUE = 1
     MAX_VALUE = 9
@@ -21,6 +21,7 @@ class BoardManager:
         self,
         grid: Sequence[Sequence[int | None]] | None = None,
         cols: int | None = None,
+        used: Sequence[Sequence[bool]] | None = None,
     ) -> None:
         if grid is None:
             resolved_cols = cols if cols is not None else 9
@@ -28,6 +29,7 @@ class BoardManager:
                 raise BoardValidationError("Column count must be a positive integer.")
             self._cols = resolved_cols
             self._grid: list[list[int | None]] = []
+            self._used: list[list[bool]] = []
             return
 
         if not isinstance(grid, (list, tuple)):
@@ -39,6 +41,7 @@ class BoardManager:
                 raise BoardValidationError("Column count must be a positive integer.")
             self._cols = resolved_cols
             self._grid = []
+            self._used = []
             return
 
         first_len = len(grid[0]) if isinstance(grid[0], (list, tuple)) else -1
@@ -60,8 +63,28 @@ class BoardManager:
                 clean_row.append(self._validate_cell_value(val, r_idx, c_idx))
             validated.append(clean_row)
 
+        if used is None:
+            validated_used = [[False] * first_len for _ in range(len(validated))]
+        else:
+            if not isinstance(used, (list, tuple)) or len(used) != len(validated):
+                raise BoardValidationError("Used footprint grid must match board row count.")
+            validated_used = []
+            for r_idx, urow in enumerate(used):
+                if not isinstance(urow, (list, tuple)) or len(urow) != first_len:
+                    raise BoardValidationError(f"Used footprint row {r_idx} must have {first_len} columns.")
+                clean_urow: list[bool] = []
+                for c_idx, flag in enumerate(urow):
+                    is_used = bool(flag)
+                    if is_used and validated[r_idx][c_idx] is not None:
+                        raise BoardValidationError(
+                            f"Cell ({r_idx}, {c_idx}) cannot be both active and marked used."
+                        )
+                    clean_urow.append(is_used)
+                validated_used.append(clean_urow)
+
         self._cols = first_len
         self._grid = validated
+        self._used = validated_used
 
     @classmethod
     def _validate_cell_value(cls, val: int | None, r_idx: int = 0, c_idx: int = 0) -> int | None:
@@ -134,7 +157,11 @@ class BoardManager:
         return self._cols
 
     def clone(self) -> BoardManager:
-        return BoardManager([row[:] for row in self._grid], cols=self._cols)
+        return BoardManager(
+            [row[:] for row in self._grid],
+            cols=self._cols,
+            used=[row[:] for row in self._used],
+        )
 
     def in_bounds(self, pos: CellPos) -> bool:
         r, c = pos
@@ -145,28 +172,39 @@ class BoardManager:
             raise BoardValidationError(f"Position ({r}, {c}) is out of bounds.")
         return self._grid[r][c]
 
+    def is_used(self, r: int, c: int) -> bool:
+        if not self.in_bounds((r, c)):
+            raise BoardValidationError(f"Position ({r}, {c}) is out of bounds.")
+        return self._used[r][c]
+
     def set_cell(self, r: int, c: int, value: int | None) -> None:
         if not self.in_bounds((r, c)):
             raise BoardValidationError(f"Position ({r}, {c}) is out of bounds.")
         self._grid[r][c] = self._validate_cell_value(value, r, c)
+        self._used[r][c] = False
 
     def add_row(self, values: Sequence[int | None] | None = None) -> None:
         if values is None:
             self._grid.append([None] * self._cols)
+            self._used.append([False] * self._cols)
             return
         if len(values) != self._cols:
             raise BoardValidationError(f"New row must have {self._cols} columns.")
         r_idx = len(self._grid)
         self._grid.append([self._validate_cell_value(v, r_idx, c_idx) for c_idx, v in enumerate(values)])
+        self._used.append([False] * self._cols)
 
     def remove_row(self, row_index: int) -> None:
         if not (0 <= row_index < len(self._grid)):
             raise BoardValidationError(f"Row index {row_index} out of range.")
         del self._grid[row_index]
+        del self._used[row_index]
 
     def add_col(self) -> None:
         for row in self._grid:
             row.append(None)
+        for urow in self._used:
+            urow.append(False)
         self._cols += 1
 
     def remove_col(self, col_index: int) -> None:
@@ -176,16 +214,25 @@ class BoardManager:
             raise BoardValidationError(f"Column index {col_index} out of range.")
         for row in self._grid:
             del row[col_index]
+        for urow in self._used:
+            del urow[col_index]
         self._cols -= 1
 
     def collapse_empty_rows(self) -> int:
-        """Remove completely empty rows (rows with no numbers left at all)."""
+        """Remove completely empty rows (rows with no active numbers left at all)."""
         before = len(self._grid)
-        self._grid = [row for row in self._grid if any(cell is not None for cell in row)]
+        kept_grid: list[list[int | None]] = []
+        kept_used: list[list[bool]] = []
+        for row, urow in zip(self._grid, self._used):
+            if any(cell is not None for cell in row):
+                kept_grid.append(row)
+                kept_used.append(urow)
+        self._grid = kept_grid
+        self._used = kept_used
         return before - len(self._grid)
 
     def remove_pair(self, p1: CellPos, p2: CellPos) -> int:
-        """Clear both cells and immediately collapse any completely empty rows."""
+        """Mark matched cells as used/cleared and collapse rows with no remaining numbers."""
         if p1 == p2:
             raise BoardValidationError("Cannot remove the exact same cell twice.")
         if not self.in_bounds(p1) or not self.in_bounds(p2):
@@ -194,6 +241,8 @@ class BoardManager:
             raise BoardValidationError("Cannot select an already cleared cell.")
         self._grid[p1[0]][p1[1]] = None
         self._grid[p2[0]][p2[1]] = None
+        self._used[p1[0]][p1[1]] = True
+        self._used[p2[0]][p2[1]] = True
         return self.collapse_empty_rows()
 
     def remaining_count(self) -> int:
@@ -221,8 +270,21 @@ class BoardManager:
                     return (r, c)
         return None
 
+    def last_footprint_position(self) -> CellPos | None:
+        """Last cell (row-major) that is either active OR cleared/used (cannot be overwritten)."""
+        for r in range(len(self._grid) - 1, -1, -1):
+            row = self._grid[r]
+            urow = self._used[r]
+            for c in range(self._cols - 1, -1, -1):
+                if row[c] is not None or urow[c]:
+                    return (r, c)
+        return None
+
     def to_grid(self) -> list[list[int | None]]:
         return [row[:] for row in self._grid]
+
+    def to_used_grid(self) -> list[list[bool]]:
+        return [row[:] for row in self._used]
 
     def to_text(self) -> str:
         return "\n".join(
@@ -230,5 +292,8 @@ class BoardManager:
             for row in self._grid
         )
 
-    def canonical_key(self) -> tuple[tuple[int | None, ...], ...]:
-        return tuple(tuple(row) for row in self._grid)
+    def canonical_key(self) -> tuple[tuple[tuple[int | None, ...], ...], tuple[tuple[bool, ...], ...]]:
+        return (
+            tuple(tuple(row) for row in self._grid),
+            tuple(tuple(row) for row in self._used),
+        )

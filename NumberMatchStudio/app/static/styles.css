@@ -420,6 +420,14 @@ input, select, .compact-select {
   border-style: dashed;
 }
 
+.cell-btn.used {
+  color: #64748b;
+  font-weight: 600;
+  background: rgba(30, 41, 59, 0.55);
+  border-style: solid;
+  border-color: #334155;
+}
+
 .cell-btn.selected {
   outline: 2px solid var(--primary);
   background: rgba(56, 189, 248, 0.25);
@@ -664,6 +672,51 @@ input, select, .compact-select {
 .small-note {
   font-size: 0.8rem;
   margin: 4px 0 6px;
+}
+
+.btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.loading-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin: 10px 0;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid var(--primary);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid rgba(56, 189, 248, 0.25);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+  animation: spin 0.75s linear infinite;
+}
+
+.spinner-sm {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+  vertical-align: -2px;
+  margin-right: 6px;
+  border-color: rgba(15, 23, 42, 0.25);
+  border-top-color: #0f172a;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @media (max-width: 960px) {

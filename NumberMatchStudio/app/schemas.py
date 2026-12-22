@@ -55,6 +55,7 @@ class BoardInputRequest(BaseModel):
 
 class MatchMoveRequest(BaseModel):
     grid: list[list[int | None]]
+    used: list[list[bool]] | None = None
     pos1: tuple[int, int]
     pos2: tuple[int, int]
     adds_used: int = 0
@@ -65,6 +66,7 @@ class MatchMoveRequest(BaseModel):
 
 class AppendMoveRequest(BaseModel):
     grid: list[list[int | None]]
+    used: list[list[bool]] | None = None
     adds_used: int = 0
     max_adds: int = 5
     current_score: int = 0

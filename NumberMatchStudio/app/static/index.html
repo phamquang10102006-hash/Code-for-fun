@@ -164,15 +164,16 @@
               <label>
                 <span>Quy tắc thứ tự thêm số</span>
                 <select id="cfg-append-order">
-                  <option value="bottom_to_top">Dưới lên trên, trái sang phải (Mặc định • 1423)</option>
-                  <option value="top_to_bottom">Trên xuống dưới, trái sang phải (2314)</option>
+                  <option value="bottom_to_top">Dưới lên trên — nối tiếp hàng trên cùng (Mặc định)</option>
+                  <option value="top_to_bottom">Trên xuống dưới — nối tiếp hàng dưới cùng</option>
+                  <option value="bottom_to_top_downward">Dưới lên trên — nối xuống cuối bảng</option>
                 </select>
               </label>
               <label>
                 <span>Vị trí nối khi thêm số</span>
                 <select id="cfg-append-placement">
-                  <option value="after_last_number">Nối tiếp sau số cuối cùng (Mặc định)</option>
-                  <option value="new_row">Bắt đầu từ đầu hàng mới</option>
+                  <option value="after_last_number">Nối tiếp ô trống ở hàng biên (Mặc định)</option>
+                  <option value="new_row">Luôn bắt đầu ở hàng mới</option>
                 </select>
               </label>
               <label>
@@ -363,15 +364,16 @@
               <label>
                 <span>Quy tắc thứ tự thêm số</span>
                 <select id="solver-append-order">
-                  <option value="bottom_to_top">Dưới lên trên, trái sang phải (Mặc định • 1423)</option>
-                  <option value="top_to_bottom">Trên xuống dưới, trái sang phải (2314)</option>
+                  <option value="bottom_to_top">Dưới lên trên — nối tiếp hàng trên cùng (Mặc định)</option>
+                  <option value="top_to_bottom">Trên xuống dưới — nối tiếp hàng dưới cùng</option>
+                  <option value="bottom_to_top_downward">Dưới lên trên — nối xuống cuối bảng</option>
                 </select>
               </label>
               <label>
                 <span>Vị trí nối khi thêm số</span>
                 <select id="solver-append-placement">
-                  <option value="after_last_number">Nối tiếp sau số cuối cùng (Mặc định)</option>
-                  <option value="new_row">Bắt đầu từ đầu hàng mới</option>
+                  <option value="after_last_number">Nối tiếp ô trống ở hàng biên (Mặc định)</option>
+                  <option value="new_row">Luôn bắt đầu ở hàng mới</option>
                 </select>
               </label>
             </div>
@@ -414,6 +416,11 @@
               <div class="stat-box"><span>Tổng số bước</span><strong id="rs-steps">-</strong></div>
               <div class="stat-box"><span>Số lần thêm</span><strong id="rs-adds">-</strong></div>
               <div class="stat-box"><span>Điểm cuối</span><strong id="rs-score">-</strong></div>
+            </div>
+
+            <div id="solver-loading-box" class="loading-box hidden" role="status" aria-live="polite">
+              <span class="spinner" aria-hidden="true"></span>
+              <span id="solver-loading-text">Đang tìm lời giải...</span>
             </div>
 
             <div id="solver-result-msg" class="mini-info">Nhấn "Tìm lời giải (Solve)" để bắt đầu tìm kiếm.</div>

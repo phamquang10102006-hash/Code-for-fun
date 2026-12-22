@@ -152,6 +152,7 @@ def create_app() -> FastAPI:
             board = _parse_board(req.grid, req.board_text, req.expected_cols)
             analysis = PairFinder.analyze_board(board, adds_used=req.adds_used, max_adds=req.max_adds)
             analysis["grid"] = board.to_grid()
+            analysis["used"] = board.to_used_grid()
             analysis["board_text"] = board.to_text()
             return analysis
         except BoardValidationError as exc:
@@ -160,7 +161,7 @@ def create_app() -> FastAPI:
     @app.post("/api/engine/match")
     def play_match(req: MatchMoveRequest) -> dict:
         try:
-            board = BoardManager(req.grid)
+            board = BoardManager(req.grid, used=req.used)
             p1, p2 = req.pos1, req.pos2
             if p1 == p2:
                 raise BoardValidationError("Không thể chọn cùng một ô hai lần.")
@@ -194,6 +195,7 @@ def create_app() -> FastAPI:
             analysis.update(
                 {
                     "grid": board.to_grid(),
+                    "used": board.to_used_grid(),
                     "board_text": board.to_text(),
                     "score": new_score,
                     "score_info": score_info,
@@ -210,7 +212,7 @@ def create_app() -> FastAPI:
     @app.post("/api/engine/append")
     def play_append(req: AppendMoveRequest) -> dict:
         try:
-            board = BoardManager(req.grid)
+            board = BoardManager(req.grid, used=req.used)
             new_board, seq, new_adds_used = NumberAppender.append_numbers(
                 board,
                 req.adds_used,
@@ -224,6 +226,7 @@ def create_app() -> FastAPI:
             analysis.update(
                 {
                     "grid": new_board.to_grid(),
+                    "used": new_board.to_used_grid(),
                     "board_text": new_board.to_text(),
                     "appended_sequence": seq,
                     "score": req.current_score,

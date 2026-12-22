@@ -142,33 +142,32 @@ def test_12_13_14_append_numbers_bottom_to_top_left_to_right_example_1423():
     assert returned_seq == [1, 4, 2, 3]
     assert adds_used == 1
     assert appended_board.to_text() == (
+        "1423\n"
         "2..3\n"
-        "1..4\n"
-        "1423"
+        "1..4"
     )
 
 
-def test_append_prioritizes_empty_cells_after_last_number():
+def test_append_bottom_to_top_continues_onto_top_row_example_6123():
     board = BoardManager.from_text(
-        "2.3.\n"
-        "14.."
+        "123.\n"
+        "5..6"
     )
-    # Last number is 4 at (1, 1); trailing empties (1, 2) and (1, 3) fill first.
     appended_board, returned_seq, _ = NumberAppender.append_numbers(board, 0, 3)
-    assert returned_seq == [1, 4, 2, 3]
+    assert returned_seq == [5, 6, 1, 2, 3]
     assert appended_board.to_text() == (
-        "2.3.\n"
-        "1414\n"
-        "23.."
+        "6123\n"
+        "1235\n"
+        "5..6"
     )
 
 
-def test_append_selectable_rules_top_to_bottom_and_new_row():
+def test_append_selectable_rules_top_to_bottom_downward_and_new_row():
     board = BoardManager.from_text(
         "2.3.\n"
         "14.."
     )
-    # top_to_bottom + after_last_number
+    # top_to_bottom + after_last_number (downward after last cell on bottom row)
     b_top, seq_top, _ = NumberAppender.append_numbers(
         board, 0, 3, append_order="top_to_bottom", append_placement="after_last_number"
     )
@@ -179,15 +178,70 @@ def test_append_selectable_rules_top_to_bottom_and_new_row():
         "14.."
     )
 
-    # bottom_to_top + new_row
-    b_new_row, seq_bottom, _ = NumberAppender.append_numbers(
-        board, 0, 3, append_order="bottom_to_top", append_placement="new_row"
+    # bottom_to_top + new_row (stacks new row strictly above top row without filling top trailing dots)
+    b_top_new_row, seq_bottom, _ = NumberAppender.append_numbers(
+        BoardManager.from_text("123.\n5..6"),
+        0,
+        3,
+        append_order="bottom_to_top",
+        append_placement="new_row",
     )
-    assert seq_bottom == [1, 4, 2, 3]
-    assert b_new_row.to_text() == (
+    assert seq_bottom == [5, 6, 1, 2, 3]
+    assert b_top_new_row.to_text() == (
+        "3...\n"
+        "5612\n"
+        "123.\n"
+        "5..6"
+    )
+
+    # bottom_to_top_downward + after_last_number
+    b_down, _, _ = NumberAppender.append_numbers(
+        board, 0, 3, append_order="bottom_to_top_downward", append_placement="after_last_number"
+    )
+    assert b_down.to_text() == (
         "2.3.\n"
-        "14..\n"
-        "1423"
+        "1414\n"
+        "23.."
+    )
+
+
+def test_used_cells_retain_footprint_and_are_never_overwritten_until_row_collapses():
+    # Row 0: 1 2 3 4, Row 1: 5 6 7 8
+    board = BoardManager.from_text(
+        "1234\n"
+        "5678"
+    )
+    # Match (0,3)=4 with (1,1)=6 -> (0,3) becomes USED, (1,1) becomes USED
+    board.remove_pair((0, 3), (1, 1))
+    assert board.to_text() == "123.\n5.78"
+    assert board.is_used(0, 3) is True
+    assert board.is_used(1, 1) is True
+
+    # Upward bottom_to_top add MUST NOT overwrite USED cell (0,3); new rows go above Row 0!
+    up_board, seq_up, _ = NumberAppender.append_numbers(
+        board, 0, 3, append_order="bottom_to_top", append_placement="after_last_number"
+    )
+    assert seq_up == [5, 7, 8, 1, 2, 3]
+    assert up_board.to_text() == (
+        "23..\n"
+        "5781\n"
+        "123.\n"
+        "5.78"
+    )
+    # Old (0,3) -> now at (2,3) — still retains its USED trace!
+    assert up_board.is_used(2, 3) is True
+
+    # Downward top_to_bottom add MUST NOT overwrite USED cell (1,3) either!
+    board_down = BoardManager.from_text("1234\n5678")
+    board_down.remove_pair((0, 1), (1, 3))  # 2 and 8 -> (1,3) is USED
+    down_board, _, _ = NumberAppender.append_numbers(
+        board_down, 0, 3, append_order="top_to_bottom", append_placement="after_last_number"
+    )
+    assert down_board.to_text() == (
+        "1.34\n"
+        "567.\n"
+        "1345\n"
+        "67.."
     )
 
 

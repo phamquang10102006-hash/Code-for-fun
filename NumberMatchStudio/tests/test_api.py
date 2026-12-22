@@ -99,13 +99,13 @@ def test_api_playtest_gameplay_and_solver():
     assert hint["action"] == "highlight_pair"
     assert hint["pair"] is not None
 
-    # Execute match on (1,0)=1 and (2,0)=1 -> valid vertical match
+    # Execute match on (0,3)=3 and (1,3)=3 -> valid vertical match after upward 1423 append
     r_match = client.post(
         "/api/engine/match",
         json={
             "grid": app_data["grid"],
-            "pos1": [1, 0],
-            "pos2": [2, 0],
+            "pos1": [0, 3],
+            "pos2": [1, 3],
             "adds_used": 1,
             "max_adds": 3,
             "current_score": 0,
@@ -171,6 +171,8 @@ def test_api_selectable_append_rules(tmp_path, monkeypatch):
     assert 'id="cfg-append-placement"' in html
     assert 'id="solver-append-order"' in html
     assert 'id="solver-append-placement"' in html
+    assert 'id="solver-loading-box"' in html
+    assert 'class="spinner"' in html
 
     # Append via engine endpoint with top_to_bottom + new_row
     r_app = client.post(
@@ -207,3 +209,37 @@ def test_api_selectable_append_rules(tmp_path, monkeypatch):
         s["action"] == "add_numbers" and s["appended_sequence"] == [2, 3, 1, 4]
         for s in solved["steps"]
     )
+
+
+def test_api_match_marks_used_footprint_and_append_never_overwrites_used():
+    client = TestClient(app)
+    r_m = client.post(
+        "/api/engine/match",
+        json={
+            "grid": [[1, 2, 3, 4], [5, 7, 6, 8]],
+            "pos1": [0, 3],
+            "pos2": [1, 2],
+            "adds_used": 0,
+            "max_adds": 3,
+        },
+    )
+    assert r_m.status_code == 200
+    m_data = r_m.json()
+    assert m_data["used"][0][3] is True
+    assert m_data["used"][1][2] is True
+
+    r_a = client.post(
+        "/api/engine/append",
+        json={
+            "grid": m_data["grid"],
+            "used": m_data["used"],
+            "adds_used": 0,
+            "max_adds": 3,
+            "append_order": "bottom_to_top",
+            "append_placement": "after_last_number",
+        },
+    )
+    assert r_a.status_code == 200
+    a_data = r_a.json()
+    # (0,3) was USED so row 123. was NOT overwritten at col 3
+    assert a_data["board_text"] == "23..\n5781\n123.\n57.8"

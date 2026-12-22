@@ -19,6 +19,7 @@ class SolverStep:
     step_index: int
     action: str  # "match_pair" | "add_numbers"
     board_after: list[list[int | None]]
+    used_after: list[list[bool]]
     board_text_after: str
     score_delta: int
     cumulative_score: int
@@ -46,6 +47,7 @@ class SolverStep:
             "rows_cleared": self.rows_cleared,
             "appended_sequence": list(self.appended_sequence),
             "board_after": self.board_after,
+            "used_after": self.used_after,
             "board_text_after": self.board_text_after,
             "score_delta": self.score_delta,
             "cumulative_score": self.cumulative_score,
@@ -193,7 +195,7 @@ class PuzzleSolver:
         limit_hit: str | None = None
 
         # Proven dead cache: canonical_board -> maximum remaining_adds proved unsolvable
-        dead_max_rem_adds: dict[tuple[tuple[int | None, ...], ...], int] = {}
+        dead_max_rem_adds: dict[Any, int] = {}
 
         best_path: list[SolverStep] | None = None
         best_adds = max_adds + 1
@@ -224,8 +226,8 @@ class PuzzleSolver:
             return False
 
         # Per-search dominance caches for move/score optimization
-        best_moves_seen: dict[tuple[tuple[tuple[int | None, ...], ...], int], int] = {}
-        best_score_seen: dict[tuple[tuple[tuple[int | None, ...], ...], int], int] = {}
+        best_moves_seen: dict[tuple[Any, int], int] = {}
+        best_score_seen: dict[tuple[Any, int], int] = {}
 
         def dfs(
             cur_board: BoardManager,
@@ -331,6 +333,7 @@ class PuzzleSolver:
                     directions=list(pair.directions),
                     rows_cleared=rows_cleared,
                     board_after=next_board.to_grid(),
+                    used_after=next_board.to_used_grid(),
                     board_text_after=next_board.to_text(),
                     score_delta=delta,
                     cumulative_score=new_score,
@@ -362,6 +365,7 @@ class PuzzleSolver:
                     action="add_numbers",
                     appended_sequence=seq,
                     board_after=next_board.to_grid(),
+                    used_after=next_board.to_used_grid(),
                     board_text_after=next_board.to_text(),
                     score_delta=0,
                     cumulative_score=cum_score,

@@ -15,6 +15,7 @@ const state = {
   playtest: {
     active: false,
     grid: [],
+    used: [],
     addsUsed: 0,
     maxAdds: 5,
     hintsUsed: 0,
@@ -93,7 +94,7 @@ function switchView(viewName) {
   }
 }
 
-function renderEditableBoard(containerId, grid, selectedCell, highlightSet, onSelect) {
+function renderEditableBoard(containerId, grid, selectedCell, highlightSet, onSelect, usedGrid = null) {
   const container = document.getElementById(containerId);
   container.innerHTML = "";
   const cols = grid.length > 0 ? grid[0].length : 1;
@@ -105,8 +106,14 @@ function renderEditableBoard(containerId, grid, selectedCell, highlightSet, onSe
       btn.type = "button";
       btn.className = "cell-btn";
       if (val === null) {
-        btn.classList.add("empty");
-        btn.textContent = "·";
+        if (usedGrid?.[r]?.[c]) {
+          btn.classList.add("used");
+          btn.textContent = "×";
+          btn.title = "Ô đã xóa (vẫn giữ dấu vết đến khi xóa trọn hàng)";
+        } else {
+          btn.classList.add("empty");
+          btn.textContent = "·";
+        }
       } else {
         btn.textContent = String(val);
       }
@@ -312,6 +319,7 @@ function startPlaytest() {
   state.playtest = {
     active: true,
     grid: payload.grid.map((r) => [...r]),
+    used: payload.grid.map((r) => r.map(() => false)),
     addsUsed: 0,
     maxAdds: payload.max_adds,
     hintsUsed: 0,
@@ -380,6 +388,7 @@ function renderPlaytestBoard() {
           method: "POST",
           body: JSON.stringify({
             grid: pt.grid,
+            used: pt.used,
             pos1: p1,
             pos2: p2,
             adds_used: pt.addsUsed,
@@ -389,6 +398,7 @@ function renderPlaytestBoard() {
           }),
         });
         pt.grid = res.grid;
+        pt.used = res.used;
         pt.score = res.score;
         updatePlaytestHud(res.remaining_numbers, res.valid_pair_count);
         renderPlaytestBoard();
@@ -404,7 +414,8 @@ function renderPlaytestBoard() {
         renderPlaytestBoard();
         document.getElementById("pt-message").textContent = err.message;
       }
-    }
+    },
+    pt.used
   );
 }
 
@@ -515,8 +526,42 @@ async function analyzeSolverBoard() {
   }
 }
 
+function setSolverLoading(isLoading) {
+  const runBtn = document.getElementById("solver-run-btn");
+  const analyzeBtn = document.getElementById("solver-analyze-btn");
+  const loadingBox = document.getElementById("solver-loading-box");
+  const badge = document.getElementById("solver-result-badge");
+
+  if (state.solver.loadingTicker) {
+    clearInterval(state.solver.loadingTicker);
+    state.solver.loadingTicker = null;
+  }
+
+  if (isLoading) {
+    runBtn.disabled = true;
+    analyzeBtn.disabled = true;
+    runBtn.innerHTML = `<span class="spinner spinner-sm" aria-hidden="true"></span>Đang tìm lời giải...`;
+    badge.textContent = "Đang tìm kiếm...";
+    loadingBox.classList.remove("hidden");
+
+    const startedAt = performance.now();
+    const loadingText = document.getElementById("solver-loading-text");
+    loadingText.textContent = "Đang tìm lời giải... (0.0s)";
+    state.solver.loadingTicker = setInterval(() => {
+      const sec = ((performance.now() - startedAt) / 1000).toFixed(1);
+      loadingText.textContent = `Đang tìm lời giải... (${sec}s)`;
+    }, 100);
+  } else {
+    runBtn.disabled = false;
+    analyzeBtn.disabled = false;
+    runBtn.textContent = "B3. Tìm lời giải (Solve)";
+    loadingBox.classList.add("hidden");
+  }
+}
+
 async function runSolver(overrideGrid = null, overrideMaxAdds = null, overrideScoring = null) {
   stopAutoPlay();
+  setSolverLoading(true);
   try {
     hideBanner("solver-status-banner");
     const body = {
@@ -536,8 +581,11 @@ async function runSolver(overrideGrid = null, overrideMaxAdds = null, overrideSc
     loadSolverResultIntoPlayer(result);
     return result;
   } catch (err) {
+    document.getElementById("solver-result-badge").textContent = "Lỗi tìm kiếm";
     showBanner("solver-status-banner", err.message, "error");
     return null;
+  } finally {
+    setSolverLoading(false);
   }
 }
 
@@ -613,6 +661,7 @@ function renderPlayerState() {
   }
 
   let boardToDraw;
+  let usedToDraw = null;
   const focusCells = new Set();
   if (idx === 0) {
     boardToDraw = res.initial_board;
@@ -626,16 +675,19 @@ function renderPlayerState() {
   } else {
     const step = res.steps[idx - 1];
     boardToDraw = step.board_after;
+    usedToDraw = step.used_after || null;
     if (step.action === "match_pair") {
       summaryEl.textContent =
         `Bước ${idx}/${res.total_steps}: Đã ghép (${step.pos1[0] + 1},${step.pos1[1] + 1}) [${step.val1}] ↔ ` +
         `(${step.pos2[0] + 1},${step.pos2[1] + 1}) [${step.val2}] | ${step.reason} (${step.directions.join(", ")}) | ` +
         `+${step.score_delta} điểm (Tổng: ${step.cumulative_score}).`;
     } else {
-      const orderText =
-        res.append_order === "top_to_bottom"
-          ? "từ trên xuống dưới, trái sang phải"
-          : "từ dưới lên trên, trái sang phải";
+      let orderText = "từ dưới lên trên, nối tiếp hàng trên cùng";
+      if (res.append_order === "top_to_bottom") {
+        orderText = "từ trên xuống dưới, nối tiếp hàng dưới cùng";
+      } else if (res.append_order === "bottom_to_top_downward") {
+        orderText = "từ dưới lên trên, nối xuống cuối bảng";
+      }
       summaryEl.textContent =
         `Bước ${idx}/${res.total_steps}: Đã thêm dãy [${step.appended_sequence.join(", ")}] (${orderText}).`;
     }
@@ -658,9 +710,19 @@ function renderPlayerState() {
   boardToDraw.forEach((row, r) => {
     row.forEach((val, c) => {
       const cell = document.createElement("div");
-      cell.className = "cell-btn" + (val === null ? " empty" : "");
+      if (val === null) {
+        if (usedToDraw?.[r]?.[c]) {
+          cell.className = "cell-btn used";
+          cell.textContent = "×";
+        } else {
+          cell.className = "cell-btn empty";
+          cell.textContent = "·";
+        }
+      } else {
+        cell.className = "cell-btn";
+        cell.textContent = String(val);
+      }
       if (focusCells.has(posKey(r, c))) cell.classList.add("match-focus");
-      cell.textContent = val === null ? "·" : String(val);
       container.appendChild(cell);
     });
   });
@@ -826,6 +888,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         method: "POST",
         body: JSON.stringify({
           grid: pt.grid,
+          used: pt.used,
           adds_used: pt.addsUsed,
           max_adds: pt.maxAdds,
           current_score: pt.score,
@@ -834,12 +897,15 @@ document.addEventListener("DOMContentLoaded", async () => {
         }),
       });
       pt.grid = res.grid;
+      pt.used = res.used;
       pt.addsUsed = res.adds_used;
       pt.selectedPos = null;
       pt.hintedCells.clear();
       updatePlaytestHud(res.remaining_numbers, res.valid_pair_count);
       renderPlaytestBoard();
-      const orderNote = pt.appendOrder === "bottom_to_top" ? "dưới lên trên" : "trên xuống dưới";
+      let orderNote = "dưới lên trên, nối tiếp hàng trên cùng";
+      if (pt.appendOrder === "top_to_bottom") orderNote = "trên xuống dưới, nối tiếp hàng dưới cùng";
+      else if (pt.appendOrder === "bottom_to_top_downward") orderNote = "dưới lên trên, nối xuống cuối bảng";
       document.getElementById("pt-message").textContent =
         `Đã thêm số [${res.appended_sequence.join("")}] (${orderNote}).`;
     } catch (err) {
@@ -881,7 +947,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   document.getElementById("creator-verify-solver-btn").addEventListener("click", async () => {
+    const verifyBtn = document.getElementById("creator-verify-solver-btn");
     const payload = readCreatorPayload();
+    verifyBtn.disabled = true;
+    verifyBtn.innerHTML = `<span class="spinner spinner-sm" aria-hidden="true"></span>Đang kiểm tra...`;
     showBanner("creator-solver-check", "Đang kiểm tra khả năng giải bằng Solver...", "info");
     try {
       const res = await api("/api/solver/solve", {
@@ -913,6 +982,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     } catch (err) {
       showBanner("creator-solver-check", err.message, "error");
+    } finally {
+      verifyBtn.disabled = false;
+      verifyBtn.textContent = "Kiểm tra lời giải (Solver)";
     }
   });
 
