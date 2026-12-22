@@ -43,3 +43,6 @@ target/
 # Game local save files
 Python/clicker_save.json
 Python/*.json.tmp
+
+# Request specification folder (never push to git)
+request/

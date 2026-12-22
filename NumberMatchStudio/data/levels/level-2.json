@@ -1,0 +1,48 @@
+{
+  "id": "level-2",
+  "name": "Level 2 - Đường chéo & Ô trống (3 lượt thêm)",
+  "description": "Luyện ghép chéo qua ô trống và tối ưu thứ tự xóa hàng.",
+  "rows": 3,
+  "cols": 4,
+  "grid": [
+    [
+      2,
+      null,
+      8,
+      3
+    ],
+    [
+      null,
+      7,
+      null,
+      null
+    ],
+    [
+      4,
+      6,
+      2,
+      7
+    ]
+  ],
+  "board_text": "2.83\n.7..\n4627",
+  "max_adds": 3,
+  "max_hints": 5,
+  "scoring": {
+    "pair_base_score": 15,
+    "equal_pair_bonus": 0,
+    "ten_sum_bonus": 5,
+    "distance_bonus_per_cell": 2,
+    "wrap_bonus": 3,
+    "row_clear_bonus": 25,
+    "level_complete_bonus": 150,
+    "hint_penalty": 5,
+    "value_weight": 0.0,
+    "score_multiplier": 1.2,
+    "formula_mode": "standard"
+  },
+  "extra_rules": {
+    "difficulty": "medium"
+  },
+  "created_at": "2026-12-22T12:28:59.444771+00:00",
+  "updated_at": "2026-12-22T12:28:59.444771+00:00"
+}

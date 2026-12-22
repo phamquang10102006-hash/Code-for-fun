@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Number Match Studio — Level Creator & Puzzle Solver</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand" id="nav-home" role="button" tabindex="0">
+      <span class="brand-badge">NM</span>
+      <div>
+        <h1>Number Match Studio</h1>
+        <p class="subtitle">Level Creator • Game Engine • Puzzle Solver</p>
+      </div>
+    </div>
+    <nav class="topnav" aria-label="Điều hướng chính">
+      <button class="nav-btn active" data-view="home">Trang chủ</button>
+      <button class="nav-btn" data-view="creator">Tạo màn chơi</button>
+      <button class="nav-btn" data-view="solver">Giải dữ liệu</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- HOME VIEW -->
+    <section id="view-home" class="view active">
+      <div class="hero-card">
+        <h2>Studio Thiết Kế & Giải Thuật Number Match</h2>
+        <p>
+          Xây dựng màn chơi tùy chỉnh với bộ luật độc lập, chạy thử trực tiếp theo đúng quy tắc
+          duyệt hàng từ dưới lên khi thêm số, và phân tích / tìm lời giải tối ưu bằng Backtracking + DFS + Memoization.
+        </p>
+      </div>
+
+      <div class="home-choices">
+        <button class="choice-card primary" id="go-creator-btn">
+          <span class="choice-tag">CHỨC NĂNG A</span>
+          <h3>1. TẠO MÀN CHƠI</h3>
+          <p>Thiết kế bảng số, cấu hình luật thêm số & công thức điểm riêng, lưu/xuất/nhập JSON, chạy thử và kiểm tra khả năng giải.</p>
+          <span class="choice-cta">Mở Level Creator →</span>
+        </button>
+
+        <button class="choice-card accent" id="go-solver-btn">
+          <span class="choice-tag">CHỨC NĂNG B</span>
+          <h3>2. GIẢI DỮ LIỆU</h3>
+          <p>Nhập bảng từ lưới, văn bản (dấu chấm là ô trống) hoặc JSON; phân tích hướng kết nối và phát lời giải từng bước.</p>
+          <span class="choice-cta">Mở Puzzle Solver →</span>
+        </button>
+      </div>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h3>Quy tắc chuẩn đang áp dụng</h3>
+          <span class="pill">Engine Verified</span>
+        </div>
+        <div class="rules-grid">
+          <div class="rule-item"><strong>Ghép cặp:</strong> <code>a == b</code> hoặc <code>a + b == 10</code>.</div>
+          <div class="rule-item"><strong>Kết nối:</strong> Ngang, dọc, 2 đường chéo, và cuối hàng trước → đầu hàng tiếp theo (chỉ xuyên qua ô trống).</div>
+          <div class="rule-item"><strong>Xóa hàng trống:</strong> Hàng không còn số nào được xóa ngay sau lượt ghép.</div>
+          <div class="rule-item"><strong>Thêm số:</strong> Duyệt số còn lại <strong>từ dưới lên trên, trái sang phải</strong> rồi nối vào các ô trống tiếp sau số cuối cùng.</div>
+        </div>
+      </section>
+    </section>
+
+    <!-- LEVEL CREATOR VIEW -->
+    <section id="view-creator" class="view">
+      <div class="studio-layout">
+        <aside class="panel sidebar-panel">
+          <div class="panel-header">
+            <h3>Danh sách màn chơi</h3>
+            <button class="btn btn-sm btn-primary" id="creator-new-btn">+ Tạo mới</button>
+          </div>
+          <div id="levels-list" class="levels-list"></div>
+
+          <div class="divider"></div>
+          <h4>Nhập / Xuất JSON</h4>
+          <div class="btn-row">
+            <button class="btn btn-sm" id="creator-export-btn">Xuất JSON</button>
+            <label class="btn btn-sm file-label">
+              Nhập file JSON
+              <input type="file" id="creator-import-file" accept=".json,application/json" hidden />
+            </label>
+          </div>
+          <textarea id="creator-json-box" class="mono-area" rows="5" placeholder="Dán JSON màn chơi vào đây để nhập hoặc xem JSON đã xuất..."></textarea>
+          <div class="btn-row wrap">
+            <label class="checkbox-inline"><input type="checkbox" id="creator-import-overwrite" /> Ghi đè nếu trùng ID</label>
+            <button class="btn btn-sm btn-secondary" id="creator-import-text-btn">Nhập từ JSON</button>
+          </div>
+        </aside>
+
+        <div class="workspace-col">
+          <div id="creator-status-banner" class="banner hidden"></div>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>A1. Bảng số màn chơi</h3>
+              <div class="btn-row wrap">
+                <label class="inline-dim">Hàng <input type="number" id="creator-rows-input" min="1" max="30" value="2" class="dim-input" /></label>
+                <label class="inline-dim">Cột <input type="number" id="creator-cols-input" min="1" max="20" value="4" class="dim-input" /></label>
+                <button class="btn btn-sm btn-secondary" id="creator-resize-btn">Đặt kích thước</button>
+                <button class="btn btn-sm" id="creator-add-row">+ Hàng</button>
+                <button class="btn btn-sm" id="creator-del-row">- Hàng</button>
+                <button class="btn btn-sm" id="creator-add-col">+ Cột</button>
+                <button class="btn btn-sm" id="creator-del-col">- Cột</button>
+                <button class="btn btn-sm btn-outline" id="creator-highlight-pairs-btn">Nổi bật cặp hợp lệ</button>
+              </div>
+            </div>
+
+            <div class="grid-scroll">
+              <div id="creator-board" class="board-grid" aria-label="Bảng chỉnh sửa màn chơi"></div>
+            </div>
+
+            <div class="keypad" id="creator-keypad" aria-label="Bàn phím nhập số nhanh">
+              <span class="keypad-label">Ô đang chọn: <strong id="creator-selected-cell">Chưa chọn</strong></span>
+              <div class="keypad-buttons">
+                <button class="key-btn" data-val="1">1</button>
+                <button class="key-btn" data-val="2">2</button>
+                <button class="key-btn" data-val="3">3</button>
+                <button class="key-btn" data-val="4">4</button>
+                <button class="key-btn" data-val="5">5</button>
+                <button class="key-btn" data-val="6">6</button>
+                <button class="key-btn" data-val="7">7</button>
+                <button class="key-btn" data-val="8">8</button>
+                <button class="key-btn" data-val="9">9</button>
+                <button class="key-btn danger" data-val="null">Xóa ô (.)</button>
+              </div>
+            </div>
+
+            <div id="creator-pairs-preview" class="mini-info"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>A2. Thiết lập luật & tính điểm riêng</h3>
+              <div class="btn-row wrap">
+                <button class="btn btn-primary" id="creator-save-btn">Lưu màn chơi</button>
+                <button class="btn btn-secondary" id="creator-copy-btn">Sao chép</button>
+                <button class="btn btn-danger" id="creator-delete-btn">Xóa màn</button>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <label>
+                <span>ID màn chơi</span>
+                <input type="text" id="cfg-id" placeholder="vd: level-custom-1" />
+              </label>
+              <label>
+                <span>Tên màn chơi</span>
+                <input type="text" id="cfg-name" placeholder="Tên hiển thị của màn chơi" />
+              </label>
+              <label class="span-2">
+                <span>Mô tả</span>
+                <input type="text" id="cfg-desc" placeholder="Mô tả ngắn hoặc mục tiêu màn chơi" />
+              </label>
+              <label>
+                <span>Thêm số tối đa</span>
+                <input type="number" id="cfg-max-adds" min="0" value="5" />
+              </label>
+              <label>
+                <span>Giới hạn gợi ý (trống = không giới hạn)</span>
+                <input type="number" id="cfg-max-hints" min="0" placeholder="Không giới hạn" />
+              </label>
+              <label>
+                <span>Quy tắc thứ tự thêm số</span>
+                <select id="cfg-append-order">
+                  <option value="bottom_to_top">Dưới lên trên, trái sang phải (Mặc định • 1423)</option>
+                  <option value="top_to_bottom">Trên xuống dưới, trái sang phải (2314)</option>
+                </select>
+              </label>
+              <label>
+                <span>Vị trí nối khi thêm số</span>
+                <select id="cfg-append-placement">
+                  <option value="after_last_number">Nối tiếp sau số cuối cùng (Mặc định)</option>
+                  <option value="new_row">Bắt đầu từ đầu hàng mới</option>
+                </select>
+              </label>
+              <label>
+                <span>Công thức tính điểm</span>
+                <select id="cfg-formula">
+                  <option value="standard">Standard (Cơ bản + khoảng cách + xuống dòng)</option>
+                  <option value="flat">Flat (Cố định mỗi cặp)</option>
+                  <option value="custom_weighted">Custom Weighted (Có trọng số giá trị số)</option>
+                </select>
+              </label>
+              <label>
+                <span>Hệ số nhân điểm</span>
+                <input type="number" id="cfg-multiplier" min="0.1" step="0.1" value="1.0" />
+              </label>
+              <label>
+                <span>Điểm cơ bản / cặp</span>
+                <input type="number" id="cfg-pair-base" min="0" value="10" />
+              </label>
+              <label>
+                <span>Thưởng tổng 10</span>
+                <input type="number" id="cfg-ten-bonus" min="0" value="2" />
+              </label>
+              <label>
+                <span>Thưởng 2 số bằng nhau</span>
+                <input type="number" id="cfg-eq-bonus" min="0" value="0" />
+              </label>
+              <label>
+                <span>Thưởng / ô trống vượt qua</span>
+                <input type="number" id="cfg-dist-bonus" min="0" value="1" />
+              </label>
+              <label>
+                <span>Thưởng nối xuống dòng</span>
+                <input type="number" id="cfg-wrap-bonus" min="0" value="3" />
+              </label>
+              <label>
+                <span>Thưởng xóa trọn hàng</span>
+                <input type="number" id="cfg-row-bonus" min="0" value="15" />
+              </label>
+              <label>
+                <span>Thưởng hoàn thành màn</span>
+                <input type="number" id="cfg-complete-bonus" min="0" value="100" />
+              </label>
+              <label>
+                <span>Trừ điểm khi dùng Hint</span>
+                <input type="number" id="cfg-hint-penalty" min="0" value="5" />
+              </label>
+              <label>
+                <span>Trọng số giá trị (custom_weighted)</span>
+                <input type="number" id="cfg-val-weight" min="0" step="0.5" value="0" />
+              </label>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>A4. Chạy thử & Kiểm tra khả năng giải</h3>
+              <div class="btn-row wrap">
+                <button class="btn btn-secondary" id="creator-playtest-start-btn">Chạy thử màn chơi</button>
+                <button class="btn btn-primary" id="creator-verify-solver-btn">Kiểm tra lời giải (Solver)</button>
+              </div>
+            </div>
+
+            <div id="creator-solver-check" class="banner hidden"></div>
+
+            <!-- Interactive Playtest Sandbox -->
+            <div id="playtest-container" class="playtest-box hidden">
+              <div class="playtest-hud">
+                <span>Điểm: <strong id="pt-score">0</strong></span>
+                <span>Thêm số: <strong id="pt-adds">0 / 0</strong></span>
+                <span>Gợi ý đã dùng: <strong id="pt-hints">0</strong></span>
+                <span>Số còn lại: <strong id="pt-remaining">0</strong></span>
+                <span>Cặp hợp lệ: <strong id="pt-pairs-count">0</strong></span>
+              </div>
+              <p class="muted small-note">Chế độ chơi thử tuân thủ tuyệt đối luật chơi: không có nút Hoàn tác (Undo); hàng trống hoàn toàn sẽ tự động xóa.</p>
+              <div class="grid-scroll">
+                <div id="pt-board" class="board-grid"></div>
+              </div>
+              <div id="pt-message" class="mini-info">Chọn 2 ô số để ghép cặp.</div>
+              <div class="btn-row wrap">
+                <button class="btn btn-primary" id="pt-append-btn">Thêm số (Add Numbers)</button>
+                <button class="btn btn-outline" id="pt-hint-btn">Gợi ý (Hint)</button>
+                <button class="btn btn-sm" id="pt-restart-btn">Chơi lại từ đầu</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- PUZZLE SOLVER VIEW -->
+    <section id="view-solver" class="view">
+      <div class="solver-layout">
+        <!-- Left column: Input & Config -->
+        <div class="workspace-col">
+          <div id="solver-status-banner" class="banner hidden"></div>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>B1. Nhập dữ liệu bảng số</h3>
+              <div class="btn-row wrap">
+                <button class="btn btn-sm btn-outline" id="solver-load-example-btn">Nạp ví dụ 2..3 / 1..4</button>
+                <select id="solver-load-level-select" class="compact-select">
+                  <option value="">-- Nạp từ màn đã lưu --</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="tabs" role="tablist">
+              <button class="tab-btn active" data-input-tab="grid">1. Lưới trực tiếp</button>
+              <button class="tab-btn" data-input-tab="text">2. Văn bản (.)</button>
+              <button class="tab-btn" data-input-tab="json">3. JSON</button>
+            </div>
+
+            <div id="solver-tab-grid" class="tab-panel active">
+              <div class="btn-row wrap">
+                <label class="inline-dim">Hàng <input type="number" id="solver-rows-input" min="1" max="30" value="2" class="dim-input" /></label>
+                <label class="inline-dim">Cột <input type="number" id="solver-cols-input" min="1" max="20" value="4" class="dim-input" /></label>
+                <button class="btn btn-sm btn-secondary" id="solver-resize-btn">Đặt kích thước</button>
+                <button class="btn btn-sm" id="solver-add-row">+ Hàng</button>
+                <button class="btn btn-sm" id="solver-del-row">- Hàng</button>
+                <button class="btn btn-sm" id="solver-add-col">+ Cột</button>
+                <button class="btn btn-sm" id="solver-del-col">- Cột</button>
+              </div>
+              <div class="grid-scroll">
+                <div id="solver-input-board" class="board-grid"></div>
+              </div>
+              <div class="keypad">
+                <span class="keypad-label">Ô đang chọn: <strong id="solver-selected-cell">Chưa chọn</strong></span>
+                <div class="keypad-buttons" id="solver-keypad">
+                  <button class="key-btn" data-val="1">1</button>
+                  <button class="key-btn" data-val="2">2</button>
+                  <button class="key-btn" data-val="3">3</button>
+                  <button class="key-btn" data-val="4">4</button>
+                  <button class="key-btn" data-val="5">5</button>
+                  <button class="key-btn" data-val="6">6</button>
+                  <button class="key-btn" data-val="7">7</button>
+                  <button class="key-btn" data-val="8">8</button>
+                  <button class="key-btn" data-val="9">9</button>
+                  <button class="key-btn danger" data-val="null">Xóa ô (.)</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="solver-tab-text" class="tab-panel">
+              <p class="muted small-note">Nhập từng hàng, dùng dấu chấm <code>.</code> cho ô trống (ví dụ: <code>2..3</code> xuống dòng <code>1..4</code>).</p>
+              <textarea id="solver-text-input" class="mono-area" rows="5">2..3
+1..4</textarea>
+              <div class="btn-row">
+                <button class="btn btn-secondary" id="solver-parse-text-btn">Nạp văn bản vào bảng</button>
+              </div>
+            </div>
+
+            <div id="solver-tab-json" class="tab-panel">
+              <p class="muted small-note">Dán JSON màn chơi hoặc object chứa <code>grid</code> / <code>board_text</code>.</p>
+              <textarea id="solver-json-input" class="mono-area" rows="6" placeholder='{"grid": [[2, null, null, 3], [1, null, null, 4]], "max_adds": 3}'></textarea>
+              <div class="btn-row">
+                <button class="btn btn-secondary" id="solver-parse-json-btn">Nạp JSON vào bảng</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>Cấu hình tìm kiếm & Tính điểm</h3>
+            </div>
+            <div class="form-grid">
+              <label>
+                <span>Giới hạn thêm số (max_adds)</span>
+                <input type="number" id="solver-max-adds" min="0" value="3" />
+              </label>
+              <label>
+                <span>Mục tiêu tối ưu</span>
+                <select id="solver-target">
+                  <option value="fewest_adds">Ít lần thêm số nhất</option>
+                  <option value="fewest_moves">Ít bước thao tác nhất</option>
+                  <option value="highest_score">Điểm số cao nhất</option>
+                  <option value="first_found">Tìm nhanh lời giải đầu tiên</option>
+                </select>
+              </label>
+              <label>
+                <span>Giới hạn trạng thái (max_states)</span>
+                <input type="number" id="solver-max-states" min="100" max="500000" value="50000" />
+              </label>
+              <label>
+                <span>Giới hạn thời gian (giây)</span>
+                <input type="number" id="solver-timeout" min="0.5" max="30" step="0.5" value="5" />
+              </label>
+              <label>
+                <span>Quy tắc thứ tự thêm số</span>
+                <select id="solver-append-order">
+                  <option value="bottom_to_top">Dưới lên trên, trái sang phải (Mặc định • 1423)</option>
+                  <option value="top_to_bottom">Trên xuống dưới, trái sang phải (2314)</option>
+                </select>
+              </label>
+              <label>
+                <span>Vị trí nối khi thêm số</span>
+                <select id="solver-append-placement">
+                  <option value="after_last_number">Nối tiếp sau số cuối cùng (Mặc định)</option>
+                  <option value="new_row">Bắt đầu từ đầu hàng mới</option>
+                </select>
+              </label>
+            </div>
+            <div class="btn-row wrap" style="margin-top: 12px;">
+              <button class="btn btn-outline" id="solver-analyze-btn">B2. Phân tích dữ liệu</button>
+              <button class="btn btn-primary" id="solver-run-btn">B3. Tìm lời giải (Solve)</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Right column: Analysis & Solution Player -->
+        <div class="workspace-col">
+          <section class="panel">
+            <div class="panel-header">
+              <h3>B2. Phân tích bảng số hiện tại</h3>
+              <span class="pill" id="analysis-badge">Chưa phân tích</span>
+            </div>
+            <div class="stats-row" id="analysis-stats">
+              <div class="stat-box"><span>Số còn lại</span><strong id="st-rem">-</strong></div>
+              <div class="stat-box"><span>Ô trống</span><strong id="st-empty">-</strong></div>
+              <div class="stat-box"><span>Cặp hợp lệ</span><strong id="st-pairs">-</strong></div>
+              <div class="stat-box"><span>Thêm số còn lại</span><strong id="st-adds">-</strong></div>
+            </div>
+            <div id="analysis-directions" class="dir-chips"></div>
+            <div class="pairs-list-box">
+              <h4>Danh sách cặp hợp lệ (chạm để xem trên bảng)</h4>
+              <div id="analysis-pairs-list" class="pairs-list"></div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>B4. Kết quả Solver & Trình phát từng bước</h3>
+              <span class="pill" id="solver-result-badge">Sẵn sàng</span>
+            </div>
+
+            <div class="stats-row">
+              <div class="stat-box"><span>Trạng thái đã duyệt</span><strong id="rs-states">-</strong></div>
+              <div class="stat-box"><span>Thời gian (ms)</span><strong id="rs-time">-</strong></div>
+              <div class="stat-box"><span>Tổng số bước</span><strong id="rs-steps">-</strong></div>
+              <div class="stat-box"><span>Số lần thêm</span><strong id="rs-adds">-</strong></div>
+              <div class="stat-box"><span>Điểm cuối</span><strong id="rs-score">-</strong></div>
+            </div>
+
+            <div id="solver-result-msg" class="mini-info">Nhấn "Tìm lời giải (Solve)" để bắt đầu tìm kiếm.</div>
+
+            <div class="player-box">
+              <div class="player-toolbar">
+                <button class="btn btn-sm" id="pl-reset-btn">Đặt lại</button>
+                <button class="btn btn-sm" id="pl-prev-btn">◀ Bước trước</button>
+                <button class="btn btn-sm btn-primary" id="pl-play-btn">▶ Chạy tự động</button>
+                <button class="btn btn-sm" id="pl-pause-btn">⏸ Tạm dừng</button>
+                <button class="btn btn-sm" id="pl-next-btn">Bước tiếp ▶</button>
+                <select id="pl-speed" class="compact-select" aria-label="Tốc độ phát">
+                  <option value="1200">Chậm (1.2s)</option>
+                  <option value="750" selected>Vừa (0.75s)</option>
+                  <option value="350">Nhanh (0.35s)</option>
+                </select>
+              </div>
+              <p class="muted small-note">Lưu ý: "Bước trước" chỉ điều hướng lịch sử phát lời giải, không phải Undo trong luật chơi.</p>
+
+              <div class="player-step-summary" id="pl-step-summary">Chưa có lời giải được nạp.</div>
+
+              <div class="grid-scroll">
+                <div id="pl-board" class="board-grid"></div>
+              </div>
+
+              <div id="pl-timeline" class="timeline-list"></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
