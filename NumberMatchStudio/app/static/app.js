@@ -57,8 +57,12 @@ function posKey(r, c) {
   return `${r},${c}`;
 }
 
+const APP_BASE = window.location.pathname.startsWith("/games/number-match")
+  ? "/games/number-match"
+  : "";
+
 async function api(url, options = {}) {
-  const res = await fetch(url, {
+  const res = await fetch(`${APP_BASE}${url}`, {
     headers: { "Content-Type": "application/json" },
     ...options,
   });
@@ -1138,6 +1142,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     }
   });
+
+  if (APP_BASE !== "") {
+    const backLink = document.getElementById("hub-back-link");
+    if (backLink) backLink.classList.remove("hidden");
+  }
 
   // Initial load
   await loadLevels();

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Game — Puzzle Game Portal</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">PG</span>
+      <div>
+        <h1>Game</h1>
+        <p class="subtitle">Puzzle_Game • Bộ sưu tập trò chơi trí tuệ</p>
+      </div>
+    </div>
+    <div class="hub-controls">
+      <input
+        type="search"
+        id="game-search"
+        class="search-input"
+        placeholder="Tìm trò chơi..."
+        aria-label="Tìm trò chơi"
+      />
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero-card">
+      <div>
+        <span class="hero-tag">PUZZLE GAME HUB</span>
+        <h2>Chọn trò chơi bạn muốn trải nghiệm</h2>
+        <p>
+          Nhấn vào <strong>hình đại diện</strong> hoặc <strong>tên trò chơi</strong> bên dưới để mở ngay giao diện của từng game.
+        </p>
+      </div>
+      <div class="filter-bar" role="tablist" aria-label="Lọc theo trạng thái">
+        <button class="filter-btn active" data-filter="all">Tất cả</button>
+        <button class="filter-btn" data-filter="available">Đã có</button>
+        <button class="filter-btn" data-filter="in_progress">Đang triển khai</button>
+      </div>
+    </section>
+
+    <section id="games-grid" class="games-grid" aria-live="polite"></section>
+  </main>
+
+  <footer class="footer">
+    <span>Puzzle_Game Hub • Kiến trúc mở rộng đa trò chơi</span>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

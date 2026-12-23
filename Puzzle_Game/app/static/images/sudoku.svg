@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Sudoku">
+  <defs>
+    <linearGradient id="bg-sd" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#064e3b"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" rx="20" fill="url(#bg-sd)"/>
+  <circle cx="550" cy="70" r="95" fill="#34d399" opacity="0.1"/>
+  <circle cx="100" cy="295" r="105" fill="#10b981" opacity="0.12"/>
+
+  <!-- 6x6 Stylized Sudoku 3x2/3x3 Preview Grid -->
+  <g transform="translate(190, 50)" font-family="Segoe UI, sans-serif" font-weight="800" font-size="24" text-anchor="middle">
+    <rect x="0" y="0" width="260" height="260" rx="14" fill="#0b1220" stroke="#34d399" stroke-width="3"/>
+
+    <!-- Subgrid lines -->
+    <line x1="86.6" y1="0" x2="86.6" y2="260" stroke="#1e293b" stroke-width="2"/>
+    <line x1="173.3" y1="0" x2="173.3" y2="260" stroke="#1e293b" stroke-width="2"/>
+    <line x1="0" y1="86.6" x2="260" y2="86.6" stroke="#1e293b" stroke-width="2"/>
+    <line x1="0" y1="173.3" x2="260" y2="173.3" stroke="#1e293b" stroke-width="2"/>
+
+    <!-- Active Highlight cell -->
+    <rect x="90" y="90" width="80" height="80" rx="10" fill="rgba(52,211,153,0.18)" stroke="#34d399" stroke-width="2.5"/>
+
+    <!-- Digits -->
+    <text x="43" y="52" fill="#e2e8f0">5</text>
+    <text x="130" y="52" fill="#34d399">3</text>
+    <text x="217" y="52" fill="#64748b">·</text>
+
+    <text x="43" y="139" fill="#64748b">·</text>
+    <text x="130" y="139" fill="#6ee7b7">7</text>
+    <text x="217" y="139" fill="#e2e8f0">9</text>
+
+    <text x="43" y="226" fill="#34d399">8</text>
+    <text x="130" y="226" fill="#e2e8f0">1</text>
+    <text x="217" y="226" fill="#34d399">4</text>
+  </g>
+</svg>

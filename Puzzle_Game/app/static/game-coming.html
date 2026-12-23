@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{NAME}} — Puzzle Game</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <a href="/" class="back-btn">← Quay lại Trang Game</a>
+    </div>
+    <span class="pill status-progress">{{STATUS_LABEL}}</span>
+  </header>
+
+  <main class="container">
+    <section class="coming-card" style="--card-accent: {{ACCENT}};">
+      <div class="coming-thumb-wrap">
+        <img src="{{THUMBNAIL}}" alt="{{NAME}}" class="coming-thumb" />
+      </div>
+      <div class="coming-body">
+        <div class="coming-meta">
+          <span class="pill">{{CATEGORY}}</span>
+          <span class="pill status-progress">{{STATUS_LABEL}}</span>
+        </div>
+        <h2>{{NAME}} <small class="id-sub">({{ID_NAME}})</small></h2>
+        <p class="tagline">{{TAGLINE}}</p>
+        <p class="desc">{{DESCRIPTION}}</p>
+        <div class="feature-box">
+          <h3>Tính năng dự kiến</h3>
+          <ul>{{FEATURES}}</ul>
+        </div>
+        <div class="actions">
+          <a href="/" class="btn btn-primary">← Quay lại danh sách Game</a>
+          <a href="/games/number-match/" class="btn btn-outline">Chơi thử Number Match ngay →</a>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
