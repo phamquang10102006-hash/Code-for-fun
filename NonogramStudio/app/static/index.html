@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nonogram Studio — Creator, Solver & Play</title>
+  <link rel="stylesheet" href="static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand" id="nav-brand">
+      <span class="brand-badge">NG</span>
+      <div>
+        <h1>Nonogram Studio</h1>
+        <p class="subtitle">Creator • DP Line Solver • Gameplay</p>
+      </div>
+    </div>
+    <nav class="topnav" aria-label="Điều hướng Nonogram">
+      <a id="hub-back-link" class="nav-btn hidden" href="/" style="text-decoration:none;">← Trang Game</a>
+      <button class="nav-btn active" data-view="creator">Tạo màn (Creator)</button>
+      <button class="nav-btn" data-view="solver">Giải (Solver)</button>
+      <button class="nav-btn" data-view="play">Chơi (Play)</button>
+      <button class="nav-btn" data-view="guide">Hướng dẫn</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- CREATOR VIEW (Phase 3) -->
+    <section id="view-creator" class="view active">
+      <div class="studio-layout">
+        <aside class="panel sidebar-panel">
+          <div class="panel-header">
+            <h3>Danh sách màn chơi</h3>
+            <button class="btn btn-sm btn-primary" id="creator-new-btn">+ Tạo mới</button>
+          </div>
+          <div class="filter-stack">
+            <input type="search" id="levels-search" placeholder="Tìm tên hoặc ID..." />
+            <select id="levels-diff-filter">
+              <option value="all">Tất cả độ khó</option>
+              <option value="easy">Dễ (Easy)</option>
+              <option value="medium">Trung bình (Medium)</option>
+              <option value="hard">Khó (Hard)</option>
+              <option value="expert">Chuyên gia (Expert)</option>
+            </select>
+            <select id="levels-pack-filter">
+              <option value="all">Tất cả bộ màn (Pack)</option>
+            </select>
+            <label class="checkbox-inline"><input type="checkbox" id="levels-fav-only" /> Chỉ hiện màn yêu thích (★)</label>
+          </div>
+          <div id="levels-list" class="levels-list"></div>
+
+          <div class="divider"></div>
+          <h4>Nhập / Xuất JSON</h4>
+          <div class="btn-row wrap">
+            <button class="btn btn-sm" id="creator-export-btn">Xuất 1 màn</button>
+            <button class="btn btn-sm" id="creator-export-all-btn">Xuất tất cả</button>
+            <label class="btn btn-sm file-label">
+              Nạp file JSON
+              <input type="file" id="creator-import-file" accept=".json,application/json" hidden />
+            </label>
+          </div>
+          <textarea id="creator-json-box" class="mono-area" rows="5" placeholder='{"width": 5, "height": 5, "rows": [...], "columns": [...]}'></textarea>
+          <div class="btn-row wrap">
+            <label class="checkbox-inline"><input type="checkbox" id="creator-import-overwrite" /> Ghi đè nếu trùng ID</label>
+            <button class="btn btn-sm btn-secondary" id="creator-import-btn">Nhập JSON</button>
+          </div>
+        </aside>
+
+        <div class="workspace-col">
+          <div id="creator-status-banner" class="banner hidden"></div>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>Bảng vẽ & Gợi ý tự động</h3>
+              <div class="btn-row wrap">
+                <button class="btn btn-sm" data-preset="5">5×5</button>
+                <button class="btn btn-sm" data-preset="10">10×10</button>
+                <button class="btn btn-sm" data-preset="15">15×15</button>
+                <button class="btn btn-sm" data-preset="20">20×20</button>
+                <button class="btn btn-sm" data-preset="25">25×25</button>
+              </div>
+            </div>
+
+            <div class="toolbar-row">
+              <div class="btn-row wrap">
+                <label class="inline-dim">Cao (Hàng) <input type="number" id="creator-height" min="1" max="30" value="5" class="dim-input" /></label>
+                <label class="inline-dim">Rộng (Cột) <input type="number" id="creator-width" min="1" max="30" value="5" class="dim-input" /></label>
+                <button class="btn btn-sm btn-secondary" id="creator-resize-btn">Đặt kích thước</button>
+              </div>
+              <div class="btn-row wrap">
+                <button class="btn btn-sm" id="creator-undo-btn" disabled>↶ Hoàn tác</button>
+                <button class="btn btn-sm" id="creator-redo-btn" disabled>↷ Làm lại</button>
+                <button class="btn btn-sm danger-outline" id="creator-clear-btn">Xóa bảng</button>
+                <button class="btn btn-sm btn-outline" id="creator-preview-btn">Xem trước</button>
+              </div>
+            </div>
+
+            <div class="paint-tools" role="radiogroup" aria-label="Công cụ vẽ nhiều ô">
+              <span class="muted small-note">Công cụ (hỗ trợ kéo chuột & vuốt chạm nhiều ô):</span>
+              <div class="btn-row wrap">
+                <button class="tool-btn active" data-tool="FILLED">■ Tô đen (FILLED)</button>
+                <button class="tool-btn" data-tool="EMPTY">✕ Đánh trắng (EMPTY)</button>
+                <button class="tool-btn" data-tool="UNKNOWN">□ Xóa (UNKNOWN)</button>
+                <button class="tool-btn" data-tool="CYCLE">↻ Xoay vòng</button>
+              </div>
+              <div class="btn-row wrap" style="margin-top: 4px;">
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="creator-hidden-clues-toggle" />
+                  Chế độ gợi ý ẩn (chỉ hiện khi đánh ≥ 3 ô)
+                </label>
+                <button class="btn btn-sm" id="creator-hide-all-btn">Ẩn tất cả hàng/cột</button>
+                <button class="btn btn-sm" id="creator-unhide-all-btn">Bỏ ẩn tất cả</button>
+              </div>
+              <span class="muted small-note">Mẹo: Nhấp trực tiếp vào ô gợi ý ở rìa trái/trên để ẩn hoặc hiện riêng hàng/cột đó.</span>
+            </div>
+
+            <div class="grid-scroll">
+              <div id="creator-puzzle-frame" class="nonogram-frame" aria-label="Bảng Nonogram Creator"></div>
+            </div>
+
+            <div class="mini-info" id="creator-clue-summary">
+              Số ô đã tô: <strong id="creator-filled-count">0</strong> • Quy ước hàng/cột toàn trắng trong JSON: <code>[]</code>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>Kiểm tra tính hợp lệ & Nghiệm (Unique / Multiple)</h3>
+              <div class="btn-row wrap">
+                <button class="btn btn-primary" id="creator-check-btn">Kiểm tra lời giải & Duy nhất nghiệm</button>
+              </div>
+            </div>
+            <div id="creator-check-banner" class="banner hidden"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>Thông tin màn chơi & Cấu hình điểm (ScoreManager)</h3>
+              <div class="btn-row wrap">
+                <button class="btn btn-primary" id="creator-save-btn">Lưu màn chơi</button>
+                <button class="btn btn-secondary" id="creator-copy-btn">Sao chép</button>
+                <button class="btn btn-danger" id="creator-delete-btn">Xóa màn</button>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <label>
+                <span>ID màn chơi</span>
+                <input type="text" id="cfg-id" placeholder="vd: custom-puzzle-1" />
+              </label>
+              <label>
+                <span>Tên màn chơi</span>
+                <input type="text" id="cfg-name" placeholder="Tên hiển thị của màn chơi" />
+              </label>
+              <label class="span-2">
+                <span>Mô tả</span>
+                <input type="text" id="cfg-desc" placeholder="Mô tả hoặc gợi ý chủ đề hình" />
+              </label>
+              <label>
+                <span>Độ khó</span>
+                <select id="cfg-difficulty">
+                  <option value="easy">Dễ (Easy)</option>
+                  <option value="medium">Trung bình (Medium)</option>
+                  <option value="hard">Khó (Hard)</option>
+                  <option value="expert">Chuyên gia (Expert)</option>
+                  <option value="custom">Tùy chỉnh (Custom)</option>
+                </select>
+              </label>
+              <label>
+                <span>Bộ màn (Pack)</span>
+                <input type="text" id="cfg-pack" value="Custom" />
+              </label>
+              <label class="checkbox-inline" style="flex-direction:row;align-items:center;gap:8px;padding-top:18px;">
+                <input type="checkbox" id="cfg-favorite" />
+                <span>Đánh dấu yêu thích (★)</span>
+              </label>
+              <label class="checkbox-inline" style="flex-direction:row;align-items:center;gap:8px;padding-top:18px;">
+                <input type="checkbox" id="cfg-published" checked />
+                <span>Đã xuất bản (Published)</span>
+              </label>
+              <label>
+                <span>Chế độ tính điểm</span>
+                <select id="cfg-score-enabled">
+                  <option value="true">Bật tính điểm</option>
+                  <option value="false">Chế độ không tính điểm</option>
+                </select>
+              </label>
+              <label>
+                <span>Điểm hoàn thành (Base)</span>
+                <input type="number" id="cfg-score-base" min="0" value="100" />
+              </label>
+              <label>
+                <span>Thưởng không dùng Hint</span>
+                <input type="number" id="cfg-score-nohint" min="0" value="20" />
+              </label>
+              <label>
+                <span>Thưởng không mắc lỗi</span>
+                <input type="number" id="cfg-score-noerr" min="0" value="20" />
+              </label>
+              <label>
+                <span>Trừ điểm mỗi Hint</span>
+                <input type="number" id="cfg-score-hintpen" min="0" value="5" />
+              </label>
+              <label>
+                <span>Trừ điểm mỗi lỗi mâu thuẫn</span>
+                <input type="number" id="cfg-score-errpen" min="0" value="2" />
+              </label>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- SOLVER VIEW (Phase 5) -->
+    <section id="view-solver" class="view">
+      <div class="solver-layout">
+        <!-- Left: 3 Input Modes + Solver Config -->
+        <div class="workspace-col">
+          <section class="panel">
+            <div class="panel-header">
+              <h3>1. Nhập dữ liệu Nonogram</h3>
+              <div class="btn-row wrap">
+                <button class="btn btn-sm btn-outline" id="solver-from-creator-btn">Lấy từ Creator</button>
+                <select id="solver-load-level-select">
+                  <option value="">-- Nạp từ màn đã lưu --</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="tabs" role="tablist">
+              <button class="tab-btn active" data-solver-tab="manual">Nhập thủ công</button>
+              <button class="tab-btn" data-solver-tab="text">Dán văn bản</button>
+              <button class="tab-btn" data-solver-tab="json">Nhập JSON</button>
+            </div>
+
+            <div id="solver-tab-manual" class="tab-panel active">
+              <div class="toolbar-row">
+                <div class="btn-row wrap">
+                  <label class="inline-dim">Cao (Hàng) <input type="number" id="solver-height" min="1" max="30" value="5" class="dim-input" /></label>
+                  <label class="inline-dim">Rộng (Cột) <input type="number" id="solver-width" min="1" max="30" value="5" class="dim-input" /></label>
+                  <button class="btn btn-sm btn-secondary" id="solver-resize-btn">Đặt kích thước</button>
+                </div>
+                <div class="btn-row wrap">
+                  <button class="btn btn-sm" data-solver-preset="5">5×5</button>
+                  <button class="btn btn-sm" data-solver-preset="10">10×10</button>
+                  <button class="btn btn-sm" data-solver-preset="15">15×15</button>
+                  <button class="btn btn-sm" data-solver-preset="20">20×20</button>
+                  <button class="btn btn-sm" data-solver-preset="25">25×25</button>
+                </div>
+              </div>
+              <p class="muted small-note">Nhập gợi ý bằng dấu cách hoặc dấu phẩy (vd: <code>1 2</code> hoặc <code>3, 1</code>); dòng toàn trắng để trống hoặc nhập <code>0</code> / <code>[]</code>.</p>
+              <div class="clues-editor-grid">
+                <div>
+                  <h4>Gợi ý Hàng (Rows)</h4>
+                  <div id="solver-row-clues-inputs" class="clue-inputs-list"></div>
+                </div>
+                <div>
+                  <h4>Gợi ý Cột (Columns)</h4>
+                  <div id="solver-col-clues-inputs" class="clue-inputs-list"></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="solver-tab-text" class="tab-panel">
+              <p class="muted small-note">Dán hai khối <code>Rows:</code> và <code>Columns:</code> (dòng trống, <code>.</code>, <code>0</code> hoặc <code>[]</code> cho dòng toàn trắng).</p>
+              <textarea id="solver-text-input" class="mono-area" rows="10">Rows:
+1 1
+5
+5
+3
+1
+
+Columns:
+2
+4
+4
+4
+2</textarea>
+              <div class="btn-row wrap" style="margin-top: 8px;">
+                <button class="btn btn-secondary" id="solver-parse-text-btn">Kiểm tra & Nạp văn bản</button>
+              </div>
+            </div>
+
+            <div id="solver-tab-json" class="tab-panel">
+              <p class="muted small-note">Dán JSON chuẩn <code>{"width", "height", "rows", "columns"}</code> (hỗ trợ chuẩn hóa <code>[0]</code> → <code>[]</code>).</p>
+              <textarea id="solver-json-input" class="mono-area" rows="8" placeholder='{"width": 5, "height": 5, "rows": [[1,1],[5],[5],[3],[1]], "columns": [[2],[4],[4],[4],[2]]}'></textarea>
+              <div class="btn-row wrap" style="margin-top: 8px;">
+                <button class="btn btn-secondary" id="solver-parse-json-btn">Kiểm tra & Nạp JSON</button>
+                <button class="btn btn-sm" id="solver-export-json-btn">Xem JSON hiện tại</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>2. Giới hạn tài nguyên & Chạy Solver</h3>
+            </div>
+            <div class="form-grid">
+              <label>
+                <span>Giới hạn trạng thái (max_states)</span>
+                <input type="number" id="solver-max-states" min="1" max="500000" value="100000" />
+              </label>
+              <label>
+                <span>Giới hạn thời gian (giây)</span>
+                <input type="number" id="solver-timeout" min="0.5" max="120" step="0.5" value="10" />
+              </label>
+              <label>
+                <span>Số nghiệm tối đa (max_solutions)</span>
+                <input type="number" id="solver-max-solutions" min="1" max="20" value="2" />
+              </label>
+              <label>
+                <span>Giới hạn mẫu/dòng (max_line_patterns)</span>
+                <input type="number" id="solver-max-patterns" min="100" max="200000" value="50000" />
+              </label>
+            </div>
+            <div class="btn-row wrap" style="margin-top: 12px;">
+              <button class="btn btn-primary" id="solver-run-btn">Tìm lời giải (Solve)</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Right: Board & Solver Results -->
+        <div class="workspace-col">
+          <section class="panel">
+            <div class="panel-header">
+              <h3>3. Kết quả giải & Bảng hiển thị</h3>
+              <div class="btn-row wrap">
+                <label class="inline-dim">Thu phóng
+                  <select id="solver-zoom">
+                    <option value="auto" selected>Tự động</option>
+                    <option value="18">Nhỏ (18px)</option>
+                    <option value="26">Vừa (26px)</option>
+                    <option value="34">Lớn (34px)</option>
+                  </select>
+                </label>
+                <span class="pill" id="solver-status-badge">Sẵn sàng</span>
+              </div>
+            </div>
+
+            <div id="solver-loading-box" class="loading-box hidden" role="status" aria-live="polite">
+              <span class="spinner" aria-hidden="true"></span>
+              <span id="solver-loading-text">Đang giải Nonogram...</span>
+            </div>
+
+            <div id="solver-status-banner" class="banner hidden"></div>
+
+            <div class="stats-row">
+              <div class="stat-box"><span>Trạng thái</span><strong id="sv-status">-</strong></div>
+              <div class="stat-box"><span>Số nghiệm</span><strong id="sv-sol-count">-</strong></div>
+              <div class="stat-box"><span>Trạng thái duyệt</span><strong id="sv-states">-</strong></div>
+              <div class="stat-box"><span>Thời gian (ms)</span><strong id="sv-time">-</strong></div>
+            </div>
+
+            <div id="solver-solution-tabs" class="btn-row wrap hidden" style="margin-bottom: 10px;"></div>
+
+            <div class="btn-row wrap" style="margin-bottom: 10px;">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="solver-hidden-clues-toggle" />
+                Gợi ý ẩn (chỉ hiện khi đánh ≥ 3 ô)
+              </label>
+              <button class="btn btn-sm" id="solver-hide-all-btn">Ẩn tất cả</button>
+              <button class="btn btn-sm" id="solver-unhide-all-btn">Bỏ ẩn</button>
+            </div>
+
+            <div class="grid-scroll">
+              <div id="solver-board-frame" class="nonogram-frame" aria-label="Bảng kết quả Solver"></div>
+            </div>
+
+            <div class="mini-info" id="solver-legend">
+              Chú thích: <strong>■ Đen (FILLED)</strong> • <strong>✕ Trắng xác định (EMPTY)</strong> • <strong>□ Chưa xác định (UNKNOWN)</strong>
+            </div>
+
+            <div class="divider"></div>
+            <h4>4. Solution Player — Phát lại từng bước suy luận</h4>
+            <div class="btn-row wrap" style="margin-bottom: 8px;">
+              <button class="btn btn-sm" id="sp-reset-btn">Đặt lại</button>
+              <button class="btn btn-sm" id="sp-prev-btn">◀ Bước trước</button>
+              <button class="btn btn-sm btn-primary" id="sp-play-btn">▶ Tự động phát</button>
+              <button class="btn btn-sm" id="sp-pause-btn">⏸ Tạm dừng</button>
+              <button class="btn btn-sm" id="sp-next-btn">Bước tiếp ▶</button>
+              <select id="sp-speed" aria-label="Tốc độ phát">
+                <option value="1200">Chậm (1.2s)</option>
+                <option value="700" selected>Vừa (0.7s)</option>
+                <option value="300">Nhanh (0.3s)</option>
+              </select>
+            </div>
+            <div id="sp-step-info" class="mini-info">Chạy Solver để tải lịch sử các bước suy luận (DP & Backtracking).</div>
+            <div id="sp-timeline" class="timeline-list"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- PLAY VIEW (Phase 6) -->
+    <section id="view-play" class="view">
+      <div class="studio-layout">
+        <aside class="panel sidebar-panel">
+          <div class="panel-header">
+            <h3>Chọn màn chơi</h3>
+          </div>
+          <div class="filter-stack">
+            <select id="play-level-select"></select>
+            <button class="btn btn-sm btn-outline" id="play-from-creator-btn">Chơi màn đang vẽ ở Creator</button>
+          </div>
+          <div class="divider"></div>
+          <h4>Tùy chọn kiểm tra</h4>
+          <div class="filter-stack">
+            <label class="inline-dim" style="justify-content: space-between;">
+              <span>Chế độ kiểm lỗi</span>
+              <select id="play-validation-mode">
+                <option value="puzzle" selected>Puzzle Validation (Mặc định)</option>
+                <option value="answer">Answer Validation (Đáp án gốc)</option>
+              </select>
+            </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="play-check-immediate" checked />
+              Bật kiểm tra lỗi ngay khi thao tác
+            </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="play-hidden-clues-toggle" />
+              Chế độ gợi ý ẩn (hiện khi đánh ≥ 3 ô)
+            </label>
+            <div class="btn-row wrap">
+              <button class="btn btn-sm" id="play-hide-all-btn" style="flex:1;">Ẩn tất cả</button>
+              <button class="btn btn-sm" id="play-unhide-all-btn" style="flex:1;">Bỏ ẩn</button>
+            </div>
+          </div>
+          <div class="divider"></div>
+          <button class="btn btn-sm danger-outline" id="play-restart-btn" style="width: 100%;">Chơi lại từ đầu</button>
+          <button class="btn btn-sm btn-primary" id="play-next-level-btn" style="width: 100%; margin-top: 8px;">Chơi màn tiếp theo ▶</button>
+        </aside>
+
+        <div class="workspace-col">
+          <div id="play-status-banner" class="banner hidden"></div>
+          <div id="play-complete-actions" class="btn-row wrap hidden" style="margin-bottom: 12px;">
+            <button class="btn btn-primary" id="play-banner-next-btn">Chơi màn tiếp theo ▶</button>
+            <button class="btn" id="play-banner-replay-btn">Chơi lại màn này</button>
+            <button class="btn btn-outline" id="play-banner-creator-btn">Tạo / Sửa màn ở Creator</button>
+          </div>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3 id="play-level-title">Chế độ chơi Nonogram</h3>
+              <span class="pill" id="play-status-pill">Đang chơi</span>
+            </div>
+
+            <div class="stats-row">
+              <div class="stat-box"><span>Tiến độ</span><strong id="pl-progress">0% (0/25)</strong></div>
+              <div class="stat-box"><span>Hàng xong</span><strong id="pl-rows-done">0/5</strong></div>
+              <div class="stat-box"><span>Cột xong</span><strong id="pl-cols-done">0/5</strong></div>
+              <div class="stat-box"><span>Số lỗi</span><strong id="pl-errors">0</strong></div>
+              <div class="stat-box"><span>Điểm số</span><strong id="pl-score">0</strong></div>
+            </div>
+
+            <div class="paint-tools" role="radiogroup" aria-label="Công cụ chơi">
+              <div class="btn-row wrap">
+                <button class="play-tool-btn active" data-play-tool="FILLED">■ Tô đen (FILLED)</button>
+                <button class="play-tool-btn" data-play-tool="EMPTY">✕ Đánh dấu trắng (X)</button>
+                <button class="play-tool-btn" data-play-tool="UNKNOWN">□ Xóa ô</button>
+                <button class="play-tool-btn" data-play-tool="CYCLE">↻ Xoay vòng</button>
+              </div>
+              <div class="btn-row wrap">
+                <button class="btn btn-sm btn-outline" id="play-hint-filled-btn">Gợi ý ô Đen</button>
+                <button class="btn btn-sm btn-outline" id="play-hint-empty-btn">Gợi ý ô Trắng</button>
+                <button class="btn btn-sm btn-outline" id="play-hint-line-btn">Gợi ý Hàng/Cột</button>
+              </div>
+            </div>
+
+            <div id="play-hint-box" class="banner hidden"></div>
+
+            <div class="grid-scroll">
+              <div id="play-board-frame" class="nonogram-frame" aria-label="Bảng chơi Nonogram"></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- USER GUIDE VIEW (Phase 10) -->
+    <section id="view-guide" class="view">
+      <div class="panel">
+        <div class="panel-header">
+          <h3>Hướng dẫn chơi & sử dụng Nonogram Studio</h3>
+        </div>
+        <div class="form-grid">
+          <div class="mini-info" style="margin-top:0;">
+            <h4 style="margin-top:0;">1. Luật chơi Nonogram</h4>
+            <p>Mỗi số ở rìa trái (hàng) và phía trên (cột) cho biết độ dài các nhóm ô đen liên tiếp theo đúng thứ tự. Giữa hai nhóm liên tiếp luôn có ít nhất 1 ô trắng.</p>
+            <ul>
+              <li><strong>■ Đen (FILLED)</strong>: Ô thuộc hình cần tô.</li>
+              <li><strong>✕ Trắng (EMPTY)</strong>: Ô chắc chắn trống (đánh dấu X để loại trừ).</li>
+              <li><strong>□ Chưa xác định (UNKNOWN)</strong>: Chưa quyết định.</li>
+            </ul>
+            <p>Hàng hoặc cột toàn trắng được chuẩn hóa là <code>[]</code> (hiển thị <code>0</code> trên viền bảng).</p>
+          </div>
+          <div class="mini-info" style="margin-top:0;">
+            <h4 style="margin-top:0;">2. Tạo màn chơi (Creator)</h4>
+            <ul>
+              <li>Chọn kích thước nhanh (<code>5×5</code>..<code>25×25</code>) hoặc nhập Cao × Rộng tùy chỉnh.</li>
+              <li>Chọn công cụ rồi <strong>nhấn kéo chuột</strong> hoặc <strong>chạm vuốt</strong> để tô nhiều ô cùng lúc (mỗi ô chỉ đổi 1 lần trong một nét kéo).</li>
+              <li>Gợi ý hàng và cột tự động sinh lại theo hình vẽ; hỗ trợ Undo/Redo riêng cho trình chỉnh sửa.</li>
+              <li>Bấm <strong>Kiểm tra lời giải & Duy nhất nghiệm</strong> để xác minh <code>UNIQUE_SOLUTION</code>, <code>MULTIPLE_SOLUTIONS</code> hoặc <code>NO_SOLUTION</code>.</li>
+            </ul>
+          </div>
+          <div class="mini-info" style="margin-top:0;">
+            <h4 style="margin-top:0;">3. Nhập dữ liệu & Giải tự động (Solver)</h4>
+            <ul>
+              <li><strong>Nhập thủ công</strong>: Nhập gợi ý mỗi dòng bằng dấu cách hoặc dấu phẩy (vd: <code>3, 1</code>); dòng trắng để trống hoặc nhập <code>0</code>/<code>[]</code>.</li>
+              <li><strong>Dán văn bản</strong>: Định dạng hai khối <code>Rows:</code> và <code>Columns:</code>.</li>
+              <li><strong>Nhập JSON</strong>: Dán JSON chuẩn <code>{"width", "height", "rows", "columns"}</code> (hỗ trợ chuẩn hóa <code>[0]</code> → <code>[]</code>).</li>
+              <li>Dùng <strong>Solution Player</strong> để phát lại từng bước suy luận logic (<code>FULL_LINE</code>, <code>OVERLAP</code>, <code>CROSS_REFERENCE</code>) hoặc giả thiết Backtracking.</li>
+            </ul>
+          </div>
+          <div class="mini-info" style="margin-top:0;">
+            <h4 style="margin-top:0;">4. Chơi (Play), Hint & Tính điểm</h4>
+            <ul>
+              <li><strong>Puzzle Validation (mặc định)</strong>: Kiểm tra tính khả giải CSP — cho phép thắng bằng mọi nghiệm hợp lệ khi màn có nhiều nghiệm.</li>
+              <li><strong>Answer Validation</strong>: Tùy chọn so sánh với đáp án gốc nếu màn có lưu đáp án.</li>
+              <li><strong>Hint logic</strong>: Chỉ gợi ý ô/dòng chắc chắn đúng kèm giải thích suy luận, không đoán ngẫu nhiên.</li>
+              <li><strong>ScoreManager</strong>: Mặc định <code>max(0, 100 + 20 (không Hint) + 20 (không lỗi) - 5×Hint - 2×Lỗi)</code>, hỗ trợ cấu hình riêng từng màn.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="static/app.js"></script>
+</body>
+</html>

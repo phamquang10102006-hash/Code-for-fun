@@ -23,6 +23,13 @@ def _load_number_match_app() -> FastAPI:
     return nm_module.create_app()
 
 
+def _load_nonogram_app() -> FastAPI:
+    if str(WORKSPACE_ROOT) not in sys.path:
+        sys.path.insert(0, str(WORKSPACE_ROOT))
+    ng_module = importlib.import_module("NonogramStudio.app.main")
+    return ng_module.create_app()
+
+
 def create_hub_app() -> FastAPI:
     app = FastAPI(title="Puzzle_Game Portal", version="1.0.0")
 
@@ -32,6 +39,8 @@ def create_hub_app() -> FastAPI:
     # Mount active implemented games
     nm_app = _load_number_match_app()
     app.mount("/games/number-match", nm_app)
+    ng_app = _load_nonogram_app()
+    app.mount("/games/nonogram", ng_app)
 
     @app.get("/")
     def game_home() -> FileResponse:

@@ -34,10 +34,10 @@ def test_hub_games_registry_and_thumbnails():
         assert "<svg" in thumb_res.text
 
     avail = client.get("/api/games?status=available").json()["games"]
-    assert [g["id"] for g in avail] == ["number_match"]
+    assert [g["id"] for g in avail] == ["number_match", "nonogram"]
 
     in_prog = client.get("/api/games?status=in_progress").json()["games"]
-    assert [g["id"] for g in in_prog] == ["nonogram", "sudoku"]
+    assert [g["id"] for g in in_prog] == ["sudoku"]
 
 
 def test_clicking_each_game_opens_target_page():
@@ -53,11 +53,20 @@ def test_clicking_each_game_opens_target_page():
     assert r_nm_levels.status_code == 200
     assert len(r_nm_levels.json()["levels"]) >= 4
 
-    # Nonogram & Sudoku open dedicated coming-soon preview pages
-    for slug, expected_name in (("nonogram", "Nonogram"), ("sudoku", "Sudoku")):
-        r_g = client.get(f"/games/{slug}/")
-        assert r_g.status_code == 200
-        assert expected_name in r_g.text
-        assert "Đang triển khai" in r_g.text
+    # Nonogram mounts full Nonogram Studio live
+    r_ng = client.get("/games/nonogram/")
+    assert r_ng.status_code == 200
+    assert "Nonogram Studio" in r_ng.text
+    assert 'href="static/styles.css"' in r_ng.text
+
+    r_ng_levels = client.get("/games/nonogram/api/levels")
+    assert r_ng_levels.status_code == 200
+    assert len(r_ng_levels.json()["levels"]) >= 3
+
+    # Sudoku remains in_progress placeholder page
+    r_g = client.get("/games/sudoku/")
+    assert r_g.status_code == 200
+    assert "Sudoku" in r_g.text
+    assert "Đang triển khai" in r_g.text
 
     assert client.get("/games/unknown-game/").status_code == 404

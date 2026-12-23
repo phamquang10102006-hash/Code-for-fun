@@ -57,21 +57,21 @@ GAMES_REGISTRY: tuple[GameEntry, ...] = (
         slug="nonogram",
         name="Nonogram",
         display_name="Nonogram",
-        status="in_progress",
-        status_label="Đang triển khai",
+        status="available",
+        status_label="Đã có",
         category="Logic Hình ảnh",
-        tagline="Giải ô lưới theo gợi ý số hàng & cột để lộ bức tranh ẩn",
+        tagline="Giải ô lưới theo gợi ý số hàng & cột • Creator & DP Line Solver",
         description=(
-            "Trò chơi suy luận tô ô đen/trống dựa trên các dãy gợi ý ở rìa hàng và cột "
-            "(Picross / Griddlers) kèm Level Creator và Solver."
+            "Trò chơi suy luận tô ô đen/trống dựa trên gợi ý hàng/cột (Picross), "
+            "tích hợp Level Creator kéo tô đa ô, Gameplay kiểm lỗi CSP, Hint logic và Solution Player."
         ),
         thumbnail="/static/images/nonogram.svg",
         launch_url="/games/nonogram/",
         accent_color="#a78bfa",
         features=(
-            "Hỗ trợ lưới gợi ý hàng/cột chuẩn",
-            "Đánh dấu X ô chắc chắn trống",
-            "Đang hoàn thiện Engine & giao diện",
+            "Tạo & lưu màn chơi (5×5 đến 25×25+)",
+            "DP Line Solver + phát lại từng bước suy luận",
+            "Chơi trực tiếp với Hint logic & Puzzle Validation",
         ),
     ),
     GameEntry(

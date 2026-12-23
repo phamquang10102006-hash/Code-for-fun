@@ -1,0 +1,1 @@
+"""NonogramStudio root package."""
