@@ -1,4 +1,4 @@
-"""Minesweeper Studio Engine package (Core Engine, Session Manager, Creator & Generator)."""
+"""Minesweeper Studio Engine package."""
 
 from .board_generator import (
     BoardGenerator,
@@ -24,9 +24,18 @@ from .creator_manager import (
     CreatorValidationError,
     validate_creator_board,
 )
+from .difficulty_analyzer import DifficultyAnalyzer
 from .game_engine import MinesweeperEngine
 from .hint_manager import HintManager, HintType
+from .level_manager import (
+    LevelManager,
+    LevelNotFoundError,
+    LevelProtectedError,
+    LevelValidationError,
+)
 from .probability_analyzer import ProbabilityAnalyzer, ProbabilityConfig, ProbabilityStatus
+from .progress_and_stats import ProgressManager, StatisticsManager
+from .score_manager import DifficultyScoreRule, ScoreConfig, ScoreManager
 from .session_manager import GameplaySessionManager, SessionNotFoundError
 from .solver import MinesweeperSolver, SolutionStep, SolverConfig, SolverStatus
 
@@ -37,8 +46,10 @@ __all__ = [
     "CreatorMapNotFoundError",
     "CreatorStorage",
     "CreatorValidationError",
+    "DifficultyAnalyzer",
     "DifficultyConfig",
     "DifficultyPreset",
+    "DifficultyScoreRule",
     "FirstClickMode",
     "GameStatus",
     "GameplaySessionManager",
@@ -47,16 +58,24 @@ __all__ = [
     "HintManager",
     "HintType",
     "InvalidMoveError",
+    "LevelManager",
+    "LevelNotFoundError",
+    "LevelProtectedError",
+    "LevelValidationError",
     "MarkState",
     "MinesweeperEngine",
     "MinesweeperSolver",
     "ProbabilityAnalyzer",
     "ProbabilityConfig",
     "ProbabilityStatus",
+    "ProgressManager",
+    "ScoreConfig",
+    "ScoreManager",
     "SessionNotFoundError",
     "SolutionStep",
     "SolverConfig",
     "SolverStatus",
+    "StatisticsManager",
     "check_zero_guess_logic_solvable",
     "resolve_board_config",
     "validate_creator_board",

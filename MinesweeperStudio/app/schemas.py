@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class NewGameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     difficulty: Literal["beginner", "intermediate", "expert", "custom"] = "beginner"
     width: int | None = Field(default=None, ge=1, le=60)
     height: int | None = Field(default=None, ge=1, le=50)
@@ -20,6 +22,8 @@ class NewGameRequest(BaseModel):
     questionMarkEnabled: bool = False
     chordingEnabled: bool = True
     seed: int | None = None
+    levelId: str | None = None
+    levelName: str | None = None
 
 
 class CellActionRequest(BaseModel):
@@ -108,3 +112,55 @@ class HintRequest(BaseModel):
     trustPlayerFlags: bool = False
     allowProbability: bool = True
     preferredType: Literal["SAFE_CELL", "MINE_CELL", "LOGIC_EXPLANATION", "PROBABILITY_HINT"] | None = None
+
+
+class LevelCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str | None = None
+    name: str = Field(..., min_length=1, max_length=100)
+    description: str = Field(default="", max_length=500)
+    width: int = Field(..., ge=1, le=60)
+    height: int = Field(..., ge=1, le=50)
+    mineCount: int = Field(..., ge=0, le=2999)
+    difficulty: Literal["beginner", "intermediate", "expert", "custom"] = "custom"
+    playMode: Literal["random", "fixed"] | None = None
+    seed: int | None = None
+    minePositions: list[list[int]] | None = None
+    startCell: list[int] | None = None
+    firstClickMode: Literal["SAFE_ZERO_REGION", "SAFE_CELL"] = "SAFE_ZERO_REGION"
+    solvabilityMode: Literal["CLASSIC_RANDOM", "LOGIC_SOLVABLE"] = "CLASSIC_RANDOM"
+    published: bool = False
+    overwritePublished: bool = False
+
+
+class LevelUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    width: int | None = Field(default=None, ge=1, le=60)
+    height: int | None = Field(default=None, ge=1, le=50)
+    mineCount: int | None = Field(default=None, ge=0, le=2999)
+    difficulty: Literal["beginner", "intermediate", "expert", "custom"] | None = None
+    playMode: Literal["random", "fixed"] | None = None
+    seed: int | None = None
+    minePositions: list[list[int]] | None = None
+    startCell: list[int] | None = None
+    firstClickMode: Literal["SAFE_ZERO_REGION", "SAFE_CELL"] | None = None
+    solvabilityMode: Literal["CLASSIC_RANDOM", "LOGIC_SOLVABLE"] | None = None
+    published: bool | None = None
+    overwritePublished: bool = False
+
+
+class DifficultyAnalyzeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    levelId: str | None = None
+    sessionId: str | None = None
+    width: int | None = Field(default=None, ge=1, le=60)
+    height: int | None = Field(default=None, ge=1, le=50)
+    mineCount: int | None = Field(default=None, ge=0, le=2999)
+    minePositions: list[list[int]] | None = None
+    startCell: list[int] | None = None
+    adjacentMineCounts: list[list[int | None]] | None = None

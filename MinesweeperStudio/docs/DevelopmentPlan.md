@@ -14,8 +14,8 @@
    - `ProbabilityAnalyzer` (`probability_analyzer.py`) integrating Phase 5 Solver reductions, per-component backtracking configuration histograms + exact DP global mine-budget convolution + symmetrical non-frontier binomial combinatorics (`EXACT` / bounded sampling `ESTIMATED` / `UNAVAILABLE`), resource caps, strict zero ground-truth access, and extended `/api/solver/analyze` API contract.
 7. **Phase 7 — Hint and Solution Player** *(Completed)*
    - `HintManager` (`hint_manager.py`: 5 hint types, `trustPlayerFlags=false` default, `POST /api/play/{id}/hint`, deduplicated `hintPenalty = 5`, zero Auto Apply, zero ground-truth access), active Solver UI tab (`#view-solver`) with Probability Visualization (`EXACT` / `ESTIMATED` / `UNAVAILABLE` + legend), non-mutating `SolutionPlayer` (`Restart/Prev/Play/Pause/Next/Speed`), and `AbortController` request cancellation across view/board changes.
-8. **Phase 8 — Level Manager, Progress and Score**
-   - Level CRUD, Import/Export, isolated `data/progress/` with compatibility check, `history.json`, `statistics.json`, `DifficultyAnalyzer`, and Classic Mode `ScoreManager`.
+8. **Phase 8 — Level Manager, Progress and Score** *(Completed)*
+   - `ScoreManager` (Classic Mode `Score = max(0, Base + CompletionBonus + EfficiencyBonus - HintPenalty)`, zero `ErrorPenalty`, server-only), `ProgressManager` & `StatisticsManager` (`data/progress/{player_progress,history,statistics}.json` with atomic write & corruption recovery), `LevelManager` (Presets, Custom Levels CRUD, Creator Maps protection), `DifficultyAnalyzer`, and Phase 8 UI tab.
 9. **Phase 9 — Testing, Performance and Reliability**
    - Full unit, probability brute-force cross-check, ground-truth isolation, mobile, memory, and performance verification.
 10. **Phase 10 — Final Integration, Polish and Documentation**

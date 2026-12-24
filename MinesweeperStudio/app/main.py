@@ -14,15 +14,21 @@ from .engine import (
     CreatorMapNotFoundError,
     CreatorStorage,
     CreatorValidationError,
+    DifficultyAnalyzer,
     DifficultyPreset,
     FirstClickMode,
     GameplaySessionManager,
     GenerationMode,
     GeneratorConfig,
     InvalidMoveError,
+    LevelManager,
+    LevelNotFoundError,
+    LevelProtectedError,
+    LevelValidationError,
     MinesweeperSolver,
     ProbabilityAnalyzer,
     ProbabilityConfig,
+    ProgressManager,
     SessionNotFoundError,
     SolverConfig,
     resolve_board_config,
@@ -33,7 +39,10 @@ from .schemas import (
     CreatorGenerateRequest,
     CreatorSaveMapRequest,
     CreatorValidateRequest,
+    DifficultyAnalyzeRequest,
     HintRequest,
+    LevelCreateRequest,
+    LevelUpdateRequest,
     MarkActionRequest,
     NewGameRequest,
     RestartRequest,
@@ -46,6 +55,14 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 def _get_creator_storage() -> CreatorStorage:
     return CreatorStorage()
+
+
+def _get_progress_manager() -> ProgressManager:
+    return ProgressManager()
+
+
+def _get_level_manager() -> LevelManager:
+    return LevelManager()
 
 
 def create_app() -> FastAPI:
@@ -110,6 +127,8 @@ def create_app() -> FastAPI:
                 question_mark_enabled=req.questionMarkEnabled,
                 chording_enabled=req.chordingEnabled,
                 seed=req.seed,
+                level_id=req.levelId,
+                level_name=req.levelName,
             )
         except (BoardValidationError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -198,6 +217,13 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except (BoardValidationError, InvalidMoveError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/play/{session_id}/score")
+    def play_score(session_id: str) -> dict:
+        try:
+            return sessions.get_score(session_id)
+        except SessionNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     # --- Phase 4 Creator & Board Generator Endpoints ---
     @app.post("/api/creator/validate")
@@ -333,6 +359,148 @@ def create_app() -> FastAPI:
             flagged_cells=flg,
             config=cfg,
         )
+
+    # --- Phase 8 Progress, History, Statistics, Level Management & Difficulty Analysis ---
+    @app.get("/api/progress")
+    def get_player_progress() -> dict:
+        return {"progress": _get_progress_manager().get_progress()}
+
+    @app.get("/api/history")
+    def get_game_history(limit: int | None = None) -> dict:
+        if limit is not None and limit < 0:
+            raise HTTPException(status_code=400, detail="limit must be >= 0.")
+        items = _get_progress_manager().get_history(limit=limit)
+        return {"history": items, "count": len(items)}
+
+    @app.get("/api/statistics")
+    def get_player_statistics() -> dict:
+        return {"statistics": _get_progress_manager().get_statistics()}
+
+    @app.get("/api/levels")
+    def list_all_levels() -> dict:
+        return _get_level_manager().list_levels()
+
+    @app.get("/api/levels/{level_id}")
+    def get_level_detail(level_id: str, includeLayout: bool = False) -> dict:
+        try:
+            return {"level": _get_level_manager().get_level(level_id, include_layout=includeLayout)}
+        except LevelValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except LevelNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/levels")
+    def create_custom_level(req: LevelCreateRequest) -> dict:
+        try:
+            saved = _get_level_manager().create_custom_level(req.model_dump())
+            return {"level": saved}
+        except LevelProtectedError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (LevelValidationError, CreatorValidationError, BoardValidationError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/levels/{level_id}")
+    def update_custom_level(level_id: str, req: LevelUpdateRequest) -> dict:
+        try:
+            patch = {k: v for k, v in req.model_dump().items() if v is not None}
+            saved = _get_level_manager().update_custom_level(level_id, patch)
+            return {"level": saved}
+        except LevelProtectedError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except LevelNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (LevelValidationError, CreatorValidationError, BoardValidationError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/levels/{level_id}", status_code=204)
+    def delete_level(level_id: str, overwritePublished: bool = False) -> Response:
+        try:
+            _get_level_manager().delete_level(level_id, overwrite_published=overwritePublished)
+            return Response(status_code=204)
+        except LevelProtectedError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except LevelNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (LevelValidationError, CreatorValidationError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/levels/{level_id}/play")
+    def play_level(level_id: str, questionMarkEnabled: bool = False, chordingEnabled: bool = True) -> dict:
+        try:
+            lvl = _get_level_manager().get_level(level_id, include_layout=True)
+            play_mode = "fixed" if lvl.get("minePositions") is not None else "random"
+            return sessions.create_session(
+                difficulty=lvl.get("difficulty", "custom"),
+                width=lvl["width"],
+                height=lvl["height"],
+                mine_count=lvl["mineCount"],
+                play_mode=play_mode,
+                mine_positions=lvl.get("minePositions"),
+                start_cell=lvl.get("startCell"),
+                first_click_mode=lvl.get("firstClickMode", FirstClickMode.SAFE_ZERO_REGION.value),
+                allow_first_click_relocation=False,
+                question_mark_enabled=questionMarkEnabled,
+                chording_enabled=chordingEnabled,
+                seed=lvl.get("seed"),
+                level_id=lvl["id"],
+                level_name=lvl["name"],
+            )
+        except LevelNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (LevelValidationError, BoardValidationError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/difficulty/analyze")
+    def analyze_difficulty(req: DifficultyAnalyzeRequest) -> dict:
+        stats = _get_progress_manager().get_statistics()
+        try:
+            if req.levelId is not None:
+                lvl = _get_level_manager().get_level(req.levelId, include_layout=True)
+                emp = stats.get("byLevel", {}).get(lvl["id"]) or stats.get("byDifficulty", {}).get(
+                    str(lvl.get("difficulty", "")).lower()
+                )
+                analysis = DifficultyAnalyzer.analyze_board(
+                    width=lvl["width"],
+                    height=lvl["height"],
+                    mine_count=lvl["mineCount"],
+                    mine_positions=lvl.get("minePositions"),
+                    start_cell=lvl.get("startCell"),
+                    empirical_stats=emp,
+                )
+                return {"levelId": lvl["id"], "levelName": lvl["name"], "analysis": analysis}
+
+            if req.sessionId is not None:
+                # Strictly observable snapshot only — zero ground-truth access during active play
+                snapshot = sessions.get_state(req.sessionId)["state"]
+                emp = stats.get("byDifficulty", {}).get(str(snapshot.get("difficulty", "")).lower())
+                analysis = DifficultyAnalyzer.analyze_board(
+                    width=snapshot["boardWidth"],
+                    height=snapshot["boardHeight"],
+                    mine_count=snapshot["mineCount"],
+                    adjacent_mine_counts=snapshot["adjacentMineCounts"],
+                    empirical_stats=emp,
+                )
+                return {"sessionId": req.sessionId, "analysis": analysis}
+
+            if req.width is None or req.height is None or req.mineCount is None:
+                raise BoardValidationError("Cần levelId, sessionId, hoặc (width, height, mineCount).")
+
+            analysis = DifficultyAnalyzer.analyze_board(
+                width=req.width,
+                height=req.height,
+                mine_count=req.mineCount,
+                mine_positions=req.minePositions,
+                start_cell=req.startCell,
+                adjacent_mine_counts=req.adjacentMineCounts,
+                empirical_stats=None,
+            )
+            return {"analysis": analysis}
+        except SessionNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except LevelNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (LevelValidationError, BoardValidationError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return app
 

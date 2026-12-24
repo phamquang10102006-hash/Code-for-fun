@@ -12,7 +12,7 @@
       <span class="brand-badge">MS</span>
       <div>
         <h1>Minesweeper Studio</h1>
-        <p class="subtitle">Classic Rules • Constraint Solver • Probability &amp; Hint • Phase 7</p>
+        <p class="subtitle">Classic Rules • Solver &amp; Probability • Levels &amp; Stats • Phase 8</p>
       </div>
     </div>
     <nav class="topnav" aria-label="Điều hướng Minesweeper">
@@ -20,6 +20,7 @@
       <button class="nav-btn active" data-view="play">Chơi (Play)</button>
       <button class="nav-btn" data-view="creator">Tạo màn (Creator)</button>
       <button class="nav-btn" data-view="solver">Solver &amp; Probability</button>
+      <button class="nav-btn" data-view="stats">Thống kê &amp; Cấp độ</button>
       <button class="nav-btn" data-view="guide">Hướng dẫn</button>
     </nav>
   </header>
@@ -170,6 +171,7 @@
             <div class="result-copy">
               <strong id="result-title"></strong>
               <p id="result-detail" class="muted"></p>
+              <div id="result-score-summary" class="score-breakdown hidden"></div>
             </div>
             <div class="result-actions">
               <button type="button" class="btn secondary" id="btn-banner-restart">Chơi lại</button>
@@ -456,6 +458,151 @@
             </p>
             <div id="replay-step-refs" class="muted small-note"></div>
             <div id="replay-step-list" class="tech-pills" style="margin-top:8px;"></div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="view-stats" class="view hidden" aria-label="Tiến trình, Thống kê &amp; Quản lý cấp độ">
+      <div class="stats-grid-layout">
+        <!-- Progress & Statistics Column -->
+        <section class="panel" aria-label="Tiến trình &amp; Thống kê người chơi">
+          <div class="panel-header compact">
+            <h2>Tiến trình &amp; Thống kê (Classic Mode)</h2>
+            <button id="btn-refresh-stats" type="button" class="btn-mini">Làm mới</button>
+          </div>
+
+          <div class="hud-bar" id="progress-summary-cards">
+            <div class="hud-stat">
+              <span class="hud-label">Tổng số ván</span>
+              <strong id="stat-total-games" class="hud-value">0</strong>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Thắng / Thua</span>
+              <strong id="stat-wins-losses" class="hud-value">0 / 0</strong>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Tỷ lệ thắng</span>
+              <strong id="stat-win-rate" class="hud-value accent">0%</strong>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Điểm cao nhất</span>
+              <strong id="stat-high-score" class="hud-value accent">0</strong>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Best Time</span>
+              <strong id="stat-best-time" class="hud-value">—</strong>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Tổng Hint</span>
+              <strong id="stat-total-hints" class="hud-value">0</strong>
+            </div>
+          </div>
+
+          <div class="mini-card control-group">
+            <h3>Thống kê theo Độ khó</h3>
+            <div class="table-scroll">
+              <table class="stats-table">
+                <thead>
+                  <tr>
+                    <th>Độ khó</th>
+                    <th>Ván</th>
+                    <th>Thắng</th>
+                    <th>Win Rate</th>
+                    <th>Avg Time</th>
+                    <th>Best Time</th>
+                    <th>Avg Score</th>
+                    <th>Max Score</th>
+                  </tr>
+                </thead>
+                <tbody id="stats-difficulty-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="mini-card control-group">
+            <h3>Thống kê theo Cấp độ</h3>
+            <div class="table-scroll">
+              <table class="stats-table">
+                <thead>
+                  <tr>
+                    <th>Cấp độ</th>
+                    <th>Ván</th>
+                    <th>Thắng</th>
+                    <th>Best Time</th>
+                    <th>Max Score</th>
+                    <th>Avg Hints</th>
+                  </tr>
+                </thead>
+                <tbody id="stats-level-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="mini-card">
+            <h3>Lịch sử ván gần đây</h3>
+            <div class="table-scroll">
+              <table class="stats-table">
+                <thead>
+                  <tr>
+                    <th>Cấp độ</th>
+                    <th>Kết quả</th>
+                    <th>Thời gian</th>
+                    <th>Hint</th>
+                    <th>Điểm</th>
+                  </tr>
+                </thead>
+                <tbody id="history-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Level Manager & Difficulty Analyzer Column -->
+        <section class="panel" aria-label="Quản lý cấp độ &amp; Phân tích độ khó">
+          <div class="panel-header compact">
+            <h2>Cấp độ &amp; Phân tích độ khó</h2>
+            <button id="btn-refresh-levels" type="button" class="btn-mini">Tải lại</button>
+          </div>
+
+          <div class="mini-card control-group">
+            <h3>Tạo Custom Level nhanh</h3>
+            <div class="control-group two-col" style="margin-top:8px;">
+              <div>
+                <label class="field-label" for="lvl-create-name">Tên cấp độ</label>
+                <input id="lvl-create-name" type="text" placeholder="Ví dụ: My 10x10" value="Custom Level" />
+              </div>
+              <div>
+                <label class="field-label" for="lvl-create-id">ID (tùy chọn)</label>
+                <input id="lvl-create-id" type="text" placeholder="Tự động tạo" />
+              </div>
+            </div>
+            <div class="control-group custom-grid">
+              <div>
+                <label class="field-label" for="lvl-create-w">Rộng</label>
+                <input id="lvl-create-w" type="number" min="1" max="60" value="10" />
+              </div>
+              <div>
+                <label class="field-label" for="lvl-create-h">Cao</label>
+                <input id="lvl-create-h" type="number" min="1" max="50" value="10" />
+              </div>
+              <div>
+                <label class="field-label" for="lvl-create-m">Số mìn</label>
+                <input id="lvl-create-m" type="number" min="0" max="2999" value="14" />
+              </div>
+            </div>
+            <button id="btn-lvl-create" type="button" class="btn primary">Tạo Custom Level</button>
+            <div id="level-feedback" class="feedback hidden" role="status"></div>
+          </div>
+
+          <div id="difficulty-analysis-box" class="mini-card control-group hidden">
+            <h3>Phân tích độ khó (Multi-Factor)</h3>
+            <div id="difficulty-analysis-content" class="small-note muted"></div>
+          </div>
+
+          <div class="mini-card">
+            <h3>Danh mục Cấp độ (Presets • Custom • Creator)</h3>
+            <div id="levels-catalog-list" class="saved-list muted small-note">Đang tải danh sách...</div>
           </div>
         </section>
       </div>

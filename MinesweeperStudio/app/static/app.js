@@ -197,6 +197,7 @@ function renderHudAndOverlays() {
   }
 
   if (banner && bannerTitle && bannerDetail) {
+    const scoreBox = document.getElementById("result-score-summary");
     banner.classList.remove("won", "lost");
     if (st.gameStatus === "WON") {
       banner.classList.add("won");
@@ -204,6 +205,7 @@ function renderHudAndOverlays() {
       bannerDetail.textContent =
         `Độ khó: ${st.difficulty} (${st.boardWidth}×${st.boardHeight}, ${st.mineCount} mìn) • ` +
         `Thời gian: ${formatTime(st.elapsedSeconds)} • Lần mở: ${st.revealActions}`;
+      renderScoreSummaryBox(scoreBox, st.scoreBreakdown);
       banner.classList.remove("hidden");
     } else if (st.gameStatus === "LOST") {
       banner.classList.add("lost");
@@ -212,11 +214,42 @@ function renderHudAndOverlays() {
       bannerDetail.textContent =
         `Thời gian: ${formatTime(st.elapsedSeconds)} • Cờ đặt sai vị trí: ${wrongCount}. ` +
         `Classic Mode không áp dụng ErrorPenalty.`;
+      renderScoreSummaryBox(scoreBox, st.scoreBreakdown);
       banner.classList.remove("hidden");
     } else {
       banner.classList.add("hidden");
+      if (scoreBox) scoreBox.classList.add("hidden");
     }
   }
+}
+
+function renderScoreSummaryBox(box, bd) {
+  if (!box) return;
+  if (!bd) {
+    box.classList.add("hidden");
+    box.replaceChildren();
+    return;
+  }
+  const items = [
+    ["Base", `+${bd.baseScore ?? 0}`],
+    ["Completion", `+${bd.completionBonus ?? 0}`],
+    ["Efficiency", `+${bd.efficiencyBonus ?? 0}`],
+    ["Hint Penalty", `-${bd.hintPenalty ?? 0}`],
+    ["Error Penalty", "0 (Classic Mode)"],
+  ];
+  const frag = document.createDocumentFragment();
+  items.forEach(([lbl, val]) => {
+    const sp = document.createElement("span");
+    sp.className = "score-chip";
+    sp.textContent = `${lbl}: ${val}`;
+    frag.appendChild(sp);
+  });
+  const tot = document.createElement("span");
+  tot.className = "score-chip total";
+  tot.textContent = `Final Score: ${bd.finalScore ?? 0}`;
+  frag.appendChild(tot);
+  box.replaceChildren(frag);
+  box.classList.remove("hidden");
 }
 
 function renderBoard() {
@@ -460,6 +493,9 @@ function switchView(target) {
   if (target === "solver") {
     renderSolverVisualization();
     analyzeCurrentBoard();
+  } else if (target === "stats") {
+    refreshProgressAndStats();
+    refreshLevelsCatalog();
   }
 }
 
@@ -1128,6 +1164,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   bindEvents();
   bindCreatorEvents();
   bindPhase7Events();
+  bindPhase8Events();
   renderCreatorBoard();
   await refreshSavedCreatorMaps();
   await startNewGame();
@@ -1589,4 +1626,239 @@ function bindPhase7Events() {
     stopReplayTimer();
     document.getElementById("btn-replay-play")?.click();
   });
+}
+
+// ---------------- Phase 8: Progress, Statistics, Level Manager & Difficulty Analyzer ----------------
+
+function showLevelFeedback(message, isInfo = false) {
+  const box = document.getElementById("level-feedback");
+  if (!box) return;
+  if (!message) {
+    box.classList.add("hidden");
+    box.textContent = "";
+    box.classList.remove("info");
+    return;
+  }
+  box.textContent = message;
+  box.classList.toggle("info", Boolean(isInfo));
+  box.classList.remove("hidden");
+}
+
+async function refreshProgressAndStats() {
+  try {
+    const [pRes, sRes, hRes] = await Promise.all([
+      api("/api/progress"),
+      api("/api/statistics"),
+      api("/api/history?limit=15"),
+    ]);
+    const prog = pRes.progress || {};
+    const stats = sRes.statistics || {};
+    const history = hRes.history || [];
+
+    const setEl = (id, txt) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = String(txt);
+    };
+
+    setEl("stat-total-games", stats.totalGames ?? prog.totalGames ?? 0);
+    setEl("stat-wins-losses", `${stats.wins ?? prog.wins ?? 0} / ${stats.losses ?? prog.losses ?? 0}`);
+    setEl("stat-win-rate", `${Math.round(Number(stats.winRate || 0) * 100)}%`);
+    setEl("stat-high-score", stats.highestScore ?? prog.highestScore ?? 0);
+    setEl(
+      "stat-best-time",
+      stats.bestCompletionTime != null ? formatTime(stats.bestCompletionTime) : "—"
+    );
+    setEl("stat-total-hints", prog.totalHintsUsed ?? 0);
+
+    const diffBody = document.getElementById("stats-difficulty-body");
+    if (diffBody) {
+      const rows = ["beginner", "intermediate", "expert", "custom"].map((diff) => {
+        const b = stats.byDifficulty?.[diff] || {};
+        const tr = document.createElement("tr");
+        tr.innerHTML =
+          `<td>${diff}</td>` +
+          `<td>${b.totalGames ?? 0}</td>` +
+          `<td>${b.wins ?? 0}</td>` +
+          `<td>${Math.round(Number(b.winRate || 0) * 100)}%</td>` +
+          `<td>${b.averageCompletionTime != null ? `${b.averageCompletionTime}s` : "—"}</td>` +
+          `<td>${b.bestCompletionTime != null ? `${b.bestCompletionTime}s` : "—"}</td>` +
+          `<td>${b.averageScore ?? 0}</td>` +
+          `<td>${b.highestScore ?? 0}</td>`;
+        return tr;
+      });
+      diffBody.replaceChildren(...rows);
+    }
+
+    const lvlBody = document.getElementById("stats-level-body");
+    if (lvlBody) {
+      const entries = Object.entries(stats.byLevel || {});
+      if (!entries.length) {
+        const emptyRow = document.createElement("tr");
+        emptyRow.innerHTML = `<td colspan="6" class="muted">Chưa có dữ liệu cấp độ nào hoàn thành.</td>`;
+        lvlBody.replaceChildren(emptyRow);
+      } else {
+        const rows = entries.map(([lid, b]) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML =
+            `<td>${b.levelName || lid}</td>` +
+            `<td>${b.totalGames ?? 0}</td>` +
+            `<td>${b.wins ?? 0}</td>` +
+            `<td>${b.bestCompletionTime != null ? `${b.bestCompletionTime}s` : "—"}</td>` +
+            `<td>${b.highestScore ?? 0}</td>` +
+            `<td>${b.averageHintsUsed ?? 0}</td>`;
+          return tr;
+        });
+        lvlBody.replaceChildren(...rows);
+      }
+    }
+
+    const histBody = document.getElementById("history-table-body");
+    if (histBody) {
+      if (!history.length) {
+        const emptyRow = document.createElement("tr");
+        emptyRow.innerHTML = `<td colspan="5" class="muted">Chưa có ván chơi nào kết thúc.</td>`;
+        histBody.replaceChildren(emptyRow);
+      } else {
+        const rows = history.map((item) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML =
+            `<td>${item.levelName || item.difficulty}</td>` +
+            `<td>${item.gameStatus}</td>` +
+            `<td>${formatTime(item.elapsedSeconds)}</td>` +
+            `<td>${item.hintsUsed ?? 0}</td>` +
+            `<td>${item.finalScore ?? 0}</td>`;
+          return tr;
+        });
+        histBody.replaceChildren(...rows);
+      }
+    }
+  } catch (err) {
+    showLevelFeedback(`Không tải được thống kê: ${err.message}`);
+  }
+}
+
+async function analyzeAndShowLevelDifficulty(levelId) {
+  const box = document.getElementById("difficulty-analysis-box");
+  const content = document.getElementById("difficulty-analysis-content");
+  if (!box || !content) return;
+  try {
+    const res = await api("/api/difficulty/analyze", {
+      method: "POST",
+      body: JSON.stringify({ levelId }),
+    });
+    const a = res.analysis;
+    content.innerHTML =
+      `<div><strong>${res.levelName || levelId}</strong> (${a.width}×${a.height}, ${a.mineCount} mìn, density ${(a.mineDensity * 100).toFixed(1)}%)</div>` +
+      `<div>Preset: <code>${a.presetDifficulty}</code> • Thuật toán: <code>${a.algorithmicDifficulty}</code> (score ${a.algorithmicScore}) • Thực tế người chơi: <code>${a.playerEmpiricalDifficulty?.rating || "NO_DATA"}</code></div>` +
+      `<div>Logic thuần: <code>${a.solvableByPureLogic === null ? "N/A (Random)" : a.solvableByPureLogic}</code> • Backtracking: <code>${a.usesComponentBacktracking}</code> • Kỹ thuật: ${(a.techniquesRequired || []).join(", ") || "—"}</div>`;
+    box.classList.remove("hidden");
+  } catch (err) {
+    showLevelFeedback(err.message);
+  }
+}
+
+async function refreshLevelsCatalog() {
+  const listEl = document.getElementById("levels-catalog-list");
+  if (!listEl) return;
+  try {
+    const data = await api("/api/levels");
+    const levels = data.levels || [];
+    if (!levels.length) {
+      listEl.textContent = "Chưa có cấp độ nào.";
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    levels.forEach((lvl) => {
+      const card = document.createElement("div");
+      card.className = "saved-item";
+      const tag =
+        lvl.category === "preset"
+          ? "Built-in Preset"
+          : lvl.category === "builtin"
+            ? "Built-in Fixed"
+            : lvl.category === "creator"
+              ? lvl.published
+                ? "Creator (Published)"
+                : "Creator (Draft)"
+              : "Custom Level";
+      card.innerHTML =
+        `<div><strong>${lvl.name}</strong> <span class="muted">(${lvl.width}×${lvl.height}, ${lvl.mineCount} mìn • ${tag})</span></div>`;
+      const actions = document.createElement("div");
+      actions.className = "saved-item-actions";
+
+      const btnPlay = document.createElement("button");
+      btnPlay.type = "button";
+      btnPlay.className = "btn-mini";
+      btnPlay.textContent = "Chơi";
+      btnPlay.addEventListener("click", async () => {
+        const qEnabled = Boolean(document.getElementById("toggle-question-mark")?.checked);
+        const cEnabled = Boolean(document.getElementById("toggle-chording")?.checked);
+        const resp = await api(
+          `/api/levels/${lvl.id}/play?questionMarkEnabled=${qEnabled}&chordingEnabled=${cEnabled}`,
+          { method: "POST" }
+        );
+        applySessionPayload(resp);
+        switchView("play");
+      });
+
+      const btnDiff = document.createElement("button");
+      btnDiff.type = "button";
+      btnDiff.className = "btn-mini";
+      btnDiff.textContent = "Phân tích độ khó";
+      btnDiff.addEventListener("click", () => analyzeAndShowLevelDifficulty(lvl.id));
+
+      actions.append(btnPlay, btnDiff);
+
+      if (lvl.category === "custom") {
+        const btnDel = document.createElement("button");
+        btnDel.type = "button";
+        btnDel.className = "btn-mini danger";
+        btnDel.textContent = "Xóa";
+        btnDel.addEventListener("click", async () => {
+          await api(`/api/levels/${lvl.id}`, { method: "DELETE" });
+          await refreshLevelsCatalog();
+        });
+        actions.appendChild(btnDel);
+      }
+
+      card.appendChild(actions);
+      frag.appendChild(card);
+    });
+    listEl.replaceChildren(frag);
+  } catch (err) {
+    listEl.textContent = `Lỗi tải cấp độ: ${err.message}`;
+  }
+}
+
+async function createQuickCustomLevel() {
+  showLevelFeedback("");
+  const name = document.getElementById("lvl-create-name")?.value?.trim() || "Custom Level";
+  const id = document.getElementById("lvl-create-id")?.value?.trim() || null;
+  const width = Number.parseInt(document.getElementById("lvl-create-w")?.value || "10", 10);
+  const height = Number.parseInt(document.getElementById("lvl-create-h")?.value || "10", 10);
+  const mineCount = Number.parseInt(document.getElementById("lvl-create-m")?.value || "14", 10);
+  try {
+    const res = await api("/api/levels", {
+      method: "POST",
+      body: JSON.stringify({
+        id,
+        name,
+        width,
+        height,
+        mineCount,
+        difficulty: "custom",
+        playMode: "random",
+      }),
+    });
+    showLevelFeedback(`Đã tạo cấp độ '${res.level.name}' (${res.level.id}).`, true);
+    await refreshLevelsCatalog();
+  } catch (err) {
+    showLevelFeedback(err.message);
+  }
+}
+
+function bindPhase8Events() {
+  document.getElementById("btn-refresh-stats")?.addEventListener("click", refreshProgressAndStats);
+  document.getElementById("btn-refresh-levels")?.addEventListener("click", refreshLevelsCatalog);
+  document.getElementById("btn-lvl-create")?.addEventListener("click", createQuickCustomLevel);
 }

@@ -12,6 +12,8 @@ from typing import Any, Callable, Iterable, Sequence
 from .board_model import BoardValidationError, FirstClickMode, GameStatus, InvalidMoveError, MarkState
 from .game_engine import MinesweeperEngine
 from .hint_manager import HintManager, HintType
+from .progress_and_stats import ProgressManager
+from .score_manager import ScoreConfig, ScoreManager
 
 
 class SessionNotFoundError(KeyError):
@@ -24,9 +26,13 @@ class _SessionRecord:
     engine: MinesweeperEngine
     play_mode: str = "random"
     chording_enabled: bool = True
+    level_id: str | None = None
+    level_name: str | None = None
     clock: Callable[[], float] = time.monotonic
     accumulated_seconds: float = 0.0
     playing_started_at: float | None = None
+    completion_recorded: bool = False
+    last_score_breakdown: dict[str, Any] | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def sync_timer_on_transition(self, prev_status: GameStatus, next_status: GameStatus) -> None:
@@ -53,10 +59,18 @@ class _SessionRecord:
     def reset_timer(self) -> None:
         self.accumulated_seconds = 0.0
         self.playing_started_at = None
+        self.completion_recorded = False
+        self.last_score_breakdown = None
         self.engine.set_elapsed_seconds(0)
 
     def build_response(self, state: dict[str, Any] | None = None) -> dict[str, Any]:
         payload_state = state if state is not None else self.engine.get_state()
+        if self.last_score_breakdown is not None:
+            payload_state["scoreBreakdown"] = self.last_score_breakdown
+        if self.level_id is not None:
+            payload_state["levelId"] = self.level_id
+        if self.level_name is not None:
+            payload_state["levelName"] = self.level_name
         return {
             "sessionId": self.session_id,
             "state": payload_state,
@@ -69,18 +83,59 @@ class _SessionRecord:
 
 
 class GameplaySessionManager:
-    """Thread-safe in-memory manager for active Phase 3 Minesweeper gameplay sessions."""
+    """Thread-safe in-memory manager for active Minesweeper gameplay sessions."""
 
     def __init__(
         self,
         *,
         max_sessions: int = 200,
         clock: Callable[[], float] = time.monotonic,
+        score_config: ScoreConfig | None = None,
+        persist_progress: bool = True,
     ) -> None:
         self._max_sessions = max(1, int(max_sessions))
         self._clock = clock
+        self._score_manager = ScoreManager(score_config)
+        self._persist_progress = bool(persist_progress)
         self._sessions: OrderedDict[str, _SessionRecord] = OrderedDict()
         self._registry_lock = threading.Lock()
+
+    def _finalize_score_and_progress(self, rec: _SessionRecord, state: dict[str, Any]) -> None:
+        breakdown = self._score_manager.calculate(
+            difficulty=rec.engine.difficulty.value,
+            game_status=rec.engine.game_status.value,
+            elapsed_seconds=rec.engine.elapsed_seconds,
+            hints_used=rec.engine.hints_used,
+            width=rec.engine.width,
+            height=rec.engine.height,
+            mine_count=rec.engine.mine_count,
+        )
+        rec.engine.score = int(breakdown["finalScore"])
+        rec.last_score_breakdown = breakdown
+        state["score"] = rec.engine.score
+        state["scoreBreakdown"] = breakdown
+
+        if (
+            self._persist_progress
+            and not rec.completion_recorded
+            and rec.engine.game_status in (GameStatus.WON, GameStatus.LOST)
+        ):
+            rec.completion_recorded = True
+            ProgressManager().record_completed_game(
+                session_id=rec.session_id,
+                level_id=rec.level_id,
+                level_name=rec.level_name,
+                difficulty=rec.engine.difficulty.value,
+                play_mode=rec.play_mode,
+                width=rec.engine.width,
+                height=rec.engine.height,
+                mine_count=rec.engine.mine_count,
+                game_status=rec.engine.game_status.value,
+                elapsed_seconds=rec.engine.elapsed_seconds,
+                hints_used=rec.engine.hints_used,
+                reveal_actions=rec.engine.reveal_actions,
+                score_breakdown=breakdown,
+            )
 
     def _get_record(self, session_id: str) -> _SessionRecord:
         with self._registry_lock:
@@ -105,6 +160,8 @@ class GameplaySessionManager:
         question_mark_enabled: bool = False,
         chording_enabled: bool = True,
         seed: int | None = None,
+        level_id: str | None = None,
+        level_name: str | None = None,
     ) -> dict[str, Any]:
         normalized_play_mode = str(play_mode or "random").strip().lower()
         if normalized_play_mode not in ("random", "fixed", "remix"):
@@ -147,19 +204,37 @@ class GameplaySessionManager:
             engine=engine,
             play_mode=normalized_play_mode,
             chording_enabled=bool(chording_enabled),
+            level_id=level_id,
+            level_name=level_name,
             clock=self._clock,
         )
         with self._registry_lock:
             self._sessions[sid] = rec
             while len(self._sessions) > self._max_sessions:
                 self._sessions.popitem(last=False)
-        return rec.build_response()
+        st = rec.engine.get_state()
+        self._finalize_score_and_progress(rec, st)
+        return rec.build_response(st)
 
     def get_state(self, session_id: str) -> dict[str, Any]:
         rec = self._get_record(session_id)
         with rec.lock:
             rec.refresh_elapsed()
-            return rec.build_response()
+            st = rec.engine.get_state()
+            self._finalize_score_and_progress(rec, st)
+            return rec.build_response(st)
+
+    def get_score(self, session_id: str) -> dict[str, Any]:
+        rec = self._get_record(session_id)
+        with rec.lock:
+            rec.refresh_elapsed()
+            st = rec.engine.get_state()
+            self._finalize_score_and_progress(rec, st)
+            return {
+                "sessionId": rec.session_id,
+                "scoreBreakdown": rec.last_score_breakdown,
+                "gameStatus": rec.engine.game_status.value,
+            }
 
     def reveal(self, session_id: str, row: int, col: int) -> dict[str, Any]:
         rec = self._get_record(session_id)
@@ -169,6 +244,7 @@ class GameplaySessionManager:
             state = rec.engine.reveal_cell(row, col)
             rec.sync_timer_on_transition(prev, rec.engine.game_status)
             state["elapsedSeconds"] = rec.engine.elapsed_seconds
+            self._finalize_score_and_progress(rec, state)
             return rec.build_response(state)
 
     def mark(
@@ -207,6 +283,7 @@ class GameplaySessionManager:
             state = rec.engine.chord_cell(row, col)
             rec.sync_timer_on_transition(prev, rec.engine.game_status)
             state["elapsedSeconds"] = rec.engine.elapsed_seconds
+            self._finalize_score_and_progress(rec, state)
             return rec.build_response(state)
 
     def update_settings(
