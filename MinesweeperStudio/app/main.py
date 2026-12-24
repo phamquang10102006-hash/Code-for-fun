@@ -1,4 +1,4 @@
-"""FastAPI application for MinesweeperStudio (Phase 4 — Creator, Generator & Gameplay)."""
+"""FastAPI application for MinesweeperStudio (Phase 10 — Complete Release)."""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def _get_level_manager() -> LevelManager:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Minesweeper Studio", version="0.4.0")
+    app = FastAPI(title="Minesweeper Studio", version="1.0.0")
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     sessions = GameplaySessionManager()
     app.state.sessions = sessions
@@ -83,7 +83,7 @@ def create_app() -> FastAPI:
         return {
             "status": "ok",
             "app": "Minesweeper Studio",
-            "phase": 1,
+            "phase": 10,
         }
 
     @app.get("/api/presets")

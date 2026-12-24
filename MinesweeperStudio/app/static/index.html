@@ -12,7 +12,7 @@
       <span class="brand-badge">MS</span>
       <div>
         <h1>Minesweeper Studio</h1>
-        <p class="subtitle">Classic Rules • Solver &amp; Probability • Recovery &amp; Import/Export</p>
+        <p class="subtitle">Classic Gameplay • Creator &amp; Zero-Guess Generator • Solver &amp; Probability • Stats &amp; Recovery</p>
       </div>
     </div>
     <nav class="topnav" aria-label="Điều hướng Minesweeper">
@@ -674,38 +674,111 @@
       </div>
     </section>
 
-    <section id="view-guide" class="view hidden">
+    <section id="view-guide" class="view hidden" aria-label="Hướng dẫn sử dụng Minesweeper Studio">
       <section class="panel">
         <div class="panel-header">
           <div>
-            <h2>Hướng dẫn chơi Minesweeper Studio (Classic Mode)</h2>
-            <p class="muted">Thao tác Desktop, Mobile và quy ước Phase 3.</p>
+            <h2>Hướng dẫn sử dụng Minesweeper Studio</h2>
+            <p class="muted">Tài liệu đầy đủ: Luật chơi Classic Mode, Desktop/Mobile, Creator, Solver &amp; Xác suất, Hint, Solution Player, Điểm số, Recovery &amp; Hub.</p>
           </div>
           <span class="muted small-note">APP_BASE: <code id="ms-app-base">""</code></span>
         </div>
         <div class="info-grid">
           <div class="mini-card">
-            <h3>Điều khiển Desktop</h3>
+            <h3>1. Luật chơi Minesweeper (Classic Mode)</h3>
             <ul>
-              <li><strong>Click trái:</strong> Mở ô (hoặc mở nhanh các ô lân cận nếu ô số đã đủ cờ và bật Chording).</li>
-              <li><strong>Click phải:</strong> Đánh dấu <code>Flagged ↔ Unmarked</code>; nếu bật chế độ <code>?</code> sẽ xoay <code>Unmarked → Flagged → Question → Unmarked</code>.</li>
-              <li><strong>Double-click / Click giữa trên ô số:</strong> Thực hiện Chording ngay cả khi chọn công cụ khác.</li>
+              <li>Mỗi ô mở hiển thị số mìn lân cận (<code>1–8</code>) hoặc ô trống (<code>0</code>) tự động lan tràn (Flood Fill).</li>
+              <li>Bộ đếm <strong>Mìn còn lại</strong> = <code>mineCount - flagCount</code>.</li>
+              <li>Chế độ dấu hỏi (<code>?</code>): mặc định tắt (<code>Unmarked ↔ Flagged</code>); khi bật sẽ xoay <code>Unmarked → Flagged → Question → Unmarked</code> và <code>?</code> không làm giảm bộ đếm mìn.</li>
+              <li>Mở toàn bộ ô không có mìn để thắng (<code>WON</code>); mở trúng mìn kết thúc ván (<code>LOST</code>), không có <code>ErrorPenalty</code>.</li>
             </ul>
           </div>
           <div class="mini-card">
-            <h3>Điều khiển Mobile</h3>
+            <h3>2. Điều khiển Desktop &amp; Mobile</h3>
             <ul>
-              <li>Chuyển đổi nhanh giữa công cụ <strong>Mở ô (Reveal)</strong>, <strong>Cắm cờ (Flag)</strong> và <strong>Dấu hỏi (?)</strong> ngay phía trên bảng.</li>
-              <li>Bảng Expert (<code>30×16</code>) cuộn ngang mượt trong khung riêng, không kẹt cuộn trang.</li>
-              <li>Có thể nhấn giữ (~420ms) ở chế độ Mở ô để đánh dấu nhanh mà không làm ảnh hưởng thao tác cuộn.</li>
+              <li><strong>Desktop:</strong> Click trái để mở ô (hoặc Chording nếu ô số đã đủ cờ); Click phải để đánh dấu cờ / <code>?</code>; Double-click / Click giữa trên ô số để Chording.</li>
+              <li><strong>Mobile / Cảm ứng:</strong> Chuyển công cụ <strong>Mở ô</strong>, <strong>Cắm cờ</strong> hoặc <strong>Dấu hỏi (?)</strong> phía trên lưới; nhấn giữ (~420ms) để đánh dấu nhanh.</li>
+              <li>Bảng lớn (như Expert <code>30×16</code>) cuộn ngang mượt trong khung cuộn riêng, không kẹt trang.</li>
             </ul>
           </div>
           <div class="mini-card">
-            <h3>Quy tắc Classic Mode</h3>
+            <h3>3. Độ khó &amp; Custom Board</h3>
             <ul>
-              <li>Random / Seeded Free Play mặc định dùng <code>SAFE_ZERO_REGION</code>, sinh mìn sau lượt mở đầu tiên.</li>
-              <li>Bộ đếm <strong>Mìn còn lại</strong> bằng <code>mineCount - flagCount</code>; dấu hỏi <code>?</code> không làm giảm bộ đếm.</li>
-              <li>Classic Mode không có khái niệm <code>ErrorPenalty</code>: đặt cờ chỉ để hỗ trợ suy luận, mở trúng mìn sẽ kết thúc ván (<code>LOST</code>).</li>
+              <li><strong>Beginner:</strong> <code>9×9</code> • 10 mìn | <strong>Intermediate:</strong> <code>16×16</code> • 40 mìn | <strong>Expert:</strong> <code>30×16</code> • 99 mìn.</li>
+              <li><strong>Custom:</strong> Tùy chỉnh chiều rộng (<code>1–60</code>), chiều cao (<code>1–50</code>), số mìn và <code>Seed</code> tùy chọn để tái tạo ván.</li>
+              <li>Free Play mặc định bật <code>SAFE_ZERO_REGION</code> (sinh mìn sau click đầu tiên để bảo đảm vùng 3×3 an toàn).</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h3>4. Creator &amp; Board Generator</h3>
+            <ul>
+              <li>Click &amp; kéo qua nhiều ô để đặt/xóa mìn liên tục; dùng công cụ <strong>Chọn Start Cell</strong> để ấn định điểm xuất phát.</li>
+              <li><strong>Sinh bản đồ:</strong> Chọn <code>LOGIC_SOLVABLE</code> (kiểm tra giải thuần suy luận không cần đoán) hoặc <code>CLASSIC_RANDOM</code> với <code>Seed</code>, <code>max_attempts</code> và <code>timeout</code>.</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h3>5. Fixed Published Level &amp; Remix</h3>
+            <ul>
+              <li><strong>Chơi thử (Fixed):</strong> Giữ nguyên tuyệt đối bố cục <code>minePositions</code> đã thiết kế (<code>allowFirstClickRelocation = false</code>); bản đồ xuất bản bắt buộc có <code>startCell</code> an toàn.</li>
+              <li><strong>Chơi thử (Remix):</strong> Giữ cấu hình bàn nhưng cho phép di dời mìn hợp lệ ở click đầu nếu cần.</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h3>6. Solver &amp; Probability Analyzer</h3>
+            <ul>
+              <li>Solver chỉ đọc ô đã mở, số hiển thị và <code>mineCount</code> — tuyệt đối không truy cập vị trí mìn thật.</li>
+              <li><code>trustPlayerFlags</code> mặc định <strong>TẮT</strong>; khi bật sẽ cảnh báo kết quả phụ thuộc độ chính xác cờ và chỉ rõ giả định nếu gặp mâu thuẫn.</li>
+              <li>Probability Analyzer phân biệt rõ <code>EXACT</code> (tính đủ tổ hợp thành phần + ngân sách mìn toàn cục), <code>ESTIMATED</code> (ước lượng có cảnh báo) và <code>UNAVAILABLE</code> (khi chạm giới hạn). Không coi xác suất thấp là chắc chắn an toàn.</li>
+              <li>Mọi request Solver tự hủy bằng <code>AbortController</code> khi đổi tab hoặc bàn thay đổi.</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h3>7. Hint Manager (Không Auto Apply)</h3>
+            <ul>
+              <li>Ưu tiên gợi ý suy luận chắc chắn (<code>SAFE_CELL</code>, <code>MINE_CELL</code>, <code>LOGIC_EXPLANATION</code>); nếu bật tùy chọn mới đề xuất ô xác suất rủi ro thấp nhất (<code>PROBABILITY_HINT</code>).</li>
+              <li>Hệ thống chỉ gợi ý trực quan, không tự mở ô hay cắm cờ hộ. Mỗi Hint hợp lệ tính <code>-5</code> điểm; cùng trạng thái bàn không tính phí trùng lặp và chỉ mở tab Solver không bị trừ điểm.</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h3>8. Solution Player</h3>
+            <ul>
+              <li>Phát lại từng bước suy luận từ <code>Step Trace</code> thực tế của Solver (Restart / Trước / Phát / Tạm dừng / Tiếp / Tốc độ <code>0.5×–4×</code>).</li>
+              <li>Phân biệt bước suy luận chắc chắn với bước giả thiết/backtracking; hoàn toàn chỉ đọc, không làm thay đổi ván chơi thật.</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h3>9. Scoring, Progress &amp; Statistics</h3>
+            <ul>
+              <li>Công thức Classic Mode trên server: <code>Score = max(0, Base + CompletionBonus + EfficiencyBonus - HintPenalty)</code>, không có <code>ErrorPenalty</code>.</li>
+              <li>Thống kê tổng hợp theo <code>Difficulty</code>, <code>Level</code>, lịch sử ván và phân tích độ khó đa yếu tố (<code>DifficultyAnalyzer</code>) lưu bền vững trong <code>data/progress/</code>.</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h3>10. Session Recovery (Khôi phục ván)</h3>
+            <ul>
+              <li>Các ván <code>READY</code>, <code>PLAYING</code>, <code>PAUSED</code> tự lưu snapshot nội bộ trên server và ghi nhớ <code>sessionId</code> trong trình duyệt để tự khôi phục sau tải lại trang hoặc restart server.</li>
+              <li>Timer chỉ cộng thời gian chơi thực, không cộng khoảng thời gian server ngừng; ván đã <strong>Hủy (Abandon)</strong> không tính vào Thắng/Thua hoặc lịch sử hoàn thành.</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h3>11. Level Import / Export (JSON)</h3>
+            <ul>
+              <li>Xuất từng cấp độ hoặc toàn bộ bundle Custom/Creator (<code>schemaVersion = 1</code> kèm <code>puzzleSignature</code>).</li>
+              <li>Khi Import hỗ trợ kiểm tra schema, chống path traversal, chặn trường không hợp lệ, chọn chính sách trùng ID (<code>Reject</code> / <code>Rename</code> / <code>Overwrite</code>) và bảo vệ Creator Map đã xuất bản.</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h3>12. Backup / Restore &amp; Data Integrity</h3>
+            <ul>
+              <li>Nút <strong>Kiểm tra &amp; Đồng bộ</strong> khử trùng lặp <code>history.json</code>, đối chiếu lại <code>player_progress.json</code> và tái tạo <code>statistics.json</code>.</li>
+              <li>Tải xuống file Backup JSON (<code>minesweeper-progress-backup.json</code>) và khôi phục an toàn (có validate + rollback nếu ghi thất bại).</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h3>13. Chạy qua Puzzle_Game Hub &amp; Độc lập</h3>
+            <ul>
+              <li><strong>Qua Hub Puzzle_Game:</strong> mở <code>/games/minesweeper/</code> và quay lại danh mục qua nút <strong>← Trang Game</strong> (hoạt động tự động qua <code>APP_BASE</code>).</li>
+              <li><strong>Chạy độc lập:</strong> truy cập trực tiếp gốc <code>/</code> trên server của <code>MinesweeperStudio</code> với toàn bộ API và giao diện tương đương.</li>
             </ul>
           </div>
         </div>

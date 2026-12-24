@@ -29,5 +29,5 @@ def test_standalone_home_assets_and_health():
     assert r_health.json() == {
         "status": "ok",
         "app": "Minesweeper Studio",
-        "phase": 1,
+        "phase": 10,
     }

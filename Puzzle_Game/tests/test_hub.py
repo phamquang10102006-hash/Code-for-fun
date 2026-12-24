@@ -34,10 +34,10 @@ def test_hub_games_registry_and_thumbnails():
         assert "<svg" in thumb_res.text
 
     avail = client.get("/api/games?status=available").json()["games"]
-    assert [g["id"] for g in avail] == ["number_match", "nonogram", "sudoku"]
+    assert [g["id"] for g in avail] == ["number_match", "nonogram", "sudoku", "minesweeper"]
 
     in_prog = client.get("/api/games?status=in_progress").json()["games"]
-    assert [g["id"] for g in in_prog] == ["minesweeper"]
+    assert in_prog == []
 
 
 def test_clicking_each_game_opens_target_page():
@@ -73,7 +73,7 @@ def test_clicking_each_game_opens_target_page():
     assert r_sk_levels.status_code == 200
     assert len(r_sk_levels.json()["levels"]) >= 3
 
-    # Minesweeper mounts Phase 1 foundation sub-app live before catch-all /games/{slug}
+    # Minesweeper mounts full Minesweeper Studio live before catch-all /games/{slug}
     r_ms = client.get("/games/minesweeper/")
     assert r_ms.status_code == 200
     assert "Minesweeper Studio" in r_ms.text
@@ -82,6 +82,6 @@ def test_clicking_each_game_opens_target_page():
     r_ms_health = client.get("/games/minesweeper/api/health")
     assert r_ms_health.status_code == 200
     assert r_ms_health.json()["app"] == "Minesweeper Studio"
-    assert r_ms_health.json()["phase"] == 1
+    assert r_ms_health.json()["phase"] == 10
 
     assert client.get("/games/unknown-game/").status_code == 404

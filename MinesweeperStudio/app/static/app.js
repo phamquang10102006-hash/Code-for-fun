@@ -1082,7 +1082,7 @@ async function refreshSavedCreatorMaps() {
       card.className = "saved-item";
       const badge = m.published ? "Fixed Published" : "Draft";
       card.innerHTML =
-        `<div><strong>${m.name}</strong> <span class="muted">(${m.width}×${m.height}, ${m.mineCount} mìn • ${badge})</span></div>`;
+        `<div><strong>${escapeHtml(m.name)}</strong> <span class="muted">(${escapeHtml(m.width)}×${escapeHtml(m.height)}, ${escapeHtml(m.mineCount)} mìn • ${escapeHtml(badge)})</span></div>`;
       const actions = document.createElement("div");
       actions.className = "saved-item-actions";
 
@@ -1091,8 +1091,19 @@ async function refreshSavedCreatorMaps() {
       btnLoad.className = "btn-mini";
       btnLoad.textContent = "Tải";
       btnLoad.addEventListener("click", async () => {
-        const res = await api(`/api/creator/maps/${m.id}`);
-        loadMapIntoCreator(res.map);
+        showBoxMessage("creator-feedback", "");
+        btnLoad.disabled = true;
+        btnLoad.textContent = "Đang tải...";
+        try {
+          const res = await api(`/api/creator/maps/${encodeURIComponent(m.id)}`);
+          loadMapIntoCreator(res.map);
+          showBoxMessage("creator-feedback", `Đã nạp bản đồ '${m.name}'.`, true);
+        } catch (err) {
+          showBoxMessage("creator-feedback", `Không tải được bản đồ: ${err.message}`);
+        } finally {
+          btnLoad.disabled = false;
+          btnLoad.textContent = "Tải";
+        }
       });
 
       const btnPlayFixed = document.createElement("button");
@@ -1100,9 +1111,19 @@ async function refreshSavedCreatorMaps() {
       btnPlayFixed.className = "btn-mini";
       btnPlayFixed.textContent = "Chơi (Fixed)";
       btnPlayFixed.addEventListener("click", async () => {
-        const res = await api(`/api/creator/maps/${m.id}`);
-        loadMapIntoCreator(res.map);
-        await previewCreatorInPlay("fixed");
+        showBoxMessage("creator-feedback", "");
+        btnPlayFixed.disabled = true;
+        btnPlayFixed.textContent = "Đang mở...";
+        try {
+          const res = await api(`/api/creator/maps/${encodeURIComponent(m.id)}`);
+          loadMapIntoCreator(res.map);
+          await previewCreatorInPlay("fixed");
+        } catch (err) {
+          showBoxMessage("creator-feedback", `Không mở được bản đồ Fixed: ${err.message}`);
+        } finally {
+          btnPlayFixed.disabled = false;
+          btnPlayFixed.textContent = "Chơi (Fixed)";
+        }
       });
 
       const btnDel = document.createElement("button");
@@ -1111,11 +1132,14 @@ async function refreshSavedCreatorMaps() {
       btnDel.textContent = "Xóa";
       btnDel.addEventListener("click", async () => {
         if (!window.confirm(`Xác nhận xóa bản đồ '${m.name}' (${m.id})?`)) return;
+        btnDel.disabled = true;
         try {
-          await api(`/api/creator/maps/${m.id}`, { method: "DELETE" });
+          await api(`/api/creator/maps/${encodeURIComponent(m.id)}`, { method: "DELETE" });
           await refreshSavedCreatorMaps();
         } catch (err) {
           showBoxMessage("creator-feedback", err.message);
+        } finally {
+          btnDel.disabled = false;
         }
       });
 
@@ -1747,14 +1771,14 @@ async function refreshProgressAndStats() {
         const b = stats.byDifficulty?.[diff] || {};
         const tr = document.createElement("tr");
         tr.innerHTML =
-          `<td>${diff}</td>` +
-          `<td>${b.totalGames ?? 0}</td>` +
-          `<td>${b.wins ?? 0}</td>` +
-          `<td>${Math.round(Number(b.winRate || 0) * 100)}%</td>` +
-          `<td>${b.averageCompletionTime != null ? `${b.averageCompletionTime}s` : "—"}</td>` +
-          `<td>${b.bestCompletionTime != null ? `${b.bestCompletionTime}s` : "—"}</td>` +
-          `<td>${b.averageScore ?? 0}</td>` +
-          `<td>${b.highestScore ?? 0}</td>`;
+          `<td>${escapeHtml(diff)}</td>` +
+          `<td>${escapeHtml(b.totalGames ?? 0)}</td>` +
+          `<td>${escapeHtml(b.wins ?? 0)}</td>` +
+          `<td>${escapeHtml(`${Math.round(Number(b.winRate || 0) * 100)}%`)}</td>` +
+          `<td>${escapeHtml(b.averageCompletionTime != null ? `${b.averageCompletionTime}s` : "—")}</td>` +
+          `<td>${escapeHtml(b.bestCompletionTime != null ? `${b.bestCompletionTime}s` : "—")}</td>` +
+          `<td>${escapeHtml(b.averageScore ?? 0)}</td>` +
+          `<td>${escapeHtml(b.highestScore ?? 0)}</td>`;
         return tr;
       });
       diffBody.replaceChildren(...rows);
@@ -1771,12 +1795,12 @@ async function refreshProgressAndStats() {
         const rows = entries.map(([lid, b]) => {
           const tr = document.createElement("tr");
           tr.innerHTML =
-            `<td>${b.levelName || lid}</td>` +
-            `<td>${b.totalGames ?? 0}</td>` +
-            `<td>${b.wins ?? 0}</td>` +
-            `<td>${b.bestCompletionTime != null ? `${b.bestCompletionTime}s` : "—"}</td>` +
-            `<td>${b.highestScore ?? 0}</td>` +
-            `<td>${b.averageHintsUsed ?? 0}</td>`;
+            `<td>${escapeHtml(b.levelName || lid)}</td>` +
+            `<td>${escapeHtml(b.totalGames ?? 0)}</td>` +
+            `<td>${escapeHtml(b.wins ?? 0)}</td>` +
+            `<td>${escapeHtml(b.bestCompletionTime != null ? `${b.bestCompletionTime}s` : "—")}</td>` +
+            `<td>${escapeHtml(b.highestScore ?? 0)}</td>` +
+            `<td>${escapeHtml(b.averageHintsUsed ?? 0)}</td>`;
           return tr;
         });
         lvlBody.replaceChildren(...rows);
@@ -1793,11 +1817,11 @@ async function refreshProgressAndStats() {
         const rows = history.map((item) => {
           const tr = document.createElement("tr");
           tr.innerHTML =
-            `<td>${item.levelName || item.difficulty}</td>` +
-            `<td>${item.gameStatus}</td>` +
-            `<td>${formatTime(item.elapsedSeconds)}</td>` +
-            `<td>${item.hintsUsed ?? 0}</td>` +
-            `<td>${item.finalScore ?? 0}</td>`;
+            `<td>${escapeHtml(item.levelName || item.difficulty)}</td>` +
+            `<td>${escapeHtml(item.gameStatus)}</td>` +
+            `<td>${escapeHtml(formatTime(item.elapsedSeconds))}</td>` +
+            `<td>${escapeHtml(item.hintsUsed ?? 0)}</td>` +
+            `<td>${escapeHtml(item.finalScore ?? 0)}</td>`;
           return tr;
         });
         histBody.replaceChildren(...rows);
@@ -1818,10 +1842,11 @@ async function analyzeAndShowLevelDifficulty(levelId) {
       body: JSON.stringify({ levelId }),
     });
     const a = res.analysis;
+    const techs = (a.techniquesRequired || []).map((t) => escapeHtml(t)).join(", ") || "—";
     content.innerHTML =
-      `<div><strong>${res.levelName || levelId}</strong> (${a.width}×${a.height}, ${a.mineCount} mìn, density ${(a.mineDensity * 100).toFixed(1)}%)</div>` +
-      `<div>Preset: <code>${a.presetDifficulty}</code> • Thuật toán: <code>${a.algorithmicDifficulty}</code> (score ${a.algorithmicScore}) • Thực tế người chơi: <code>${a.playerEmpiricalDifficulty?.rating || "NO_DATA"}</code></div>` +
-      `<div>Logic thuần: <code>${a.solvableByPureLogic === null ? "N/A (Random)" : a.solvableByPureLogic}</code> • Backtracking: <code>${a.usesComponentBacktracking}</code> • Kỹ thuật: ${(a.techniquesRequired || []).join(", ") || "—"}</div>`;
+      `<div><strong>${escapeHtml(res.levelName || levelId)}</strong> (${escapeHtml(a.width)}×${escapeHtml(a.height)}, ${escapeHtml(a.mineCount)} mìn, density ${escapeHtml((Number(a.mineDensity || 0) * 100).toFixed(1))}%)</div>` +
+      `<div>Preset: <code>${escapeHtml(a.presetDifficulty)}</code> • Thuật toán: <code>${escapeHtml(a.algorithmicDifficulty)}</code> (score ${escapeHtml(a.algorithmicScore)}) • Thực tế người chơi: <code>${escapeHtml(a.playerEmpiricalDifficulty?.rating || "NO_DATA")}</code></div>` +
+      `<div>Logic thuần: <code>${escapeHtml(a.solvableByPureLogic === null ? "N/A (Random)" : a.solvableByPureLogic)}</code> • Backtracking: <code>${escapeHtml(a.usesComponentBacktracking)}</code> • Kỹ thuật: ${techs}</div>`;
     box.classList.remove("hidden");
   } catch (err) {
     showLevelFeedback(err.message);
@@ -1853,7 +1878,7 @@ async function refreshLevelsCatalog() {
                 : "Creator (Draft)"
               : "Custom Level";
       card.innerHTML =
-        `<div><strong>${lvl.name}</strong> <span class="muted">(${lvl.width}×${lvl.height}, ${lvl.mineCount} mìn • ${tag})</span></div>`;
+        `<div><strong>${escapeHtml(lvl.name)}</strong> <span class="muted">(${escapeHtml(lvl.width)}×${escapeHtml(lvl.height)}, ${escapeHtml(lvl.mineCount)} mìn • ${escapeHtml(tag)})</span></div>`;
       const actions = document.createElement("div");
       actions.className = "saved-item-actions";
 
@@ -1862,35 +1887,55 @@ async function refreshLevelsCatalog() {
       btnPlay.className = "btn-mini";
       btnPlay.textContent = "Chơi";
       btnPlay.addEventListener("click", async () => {
-        const qEnabled = Boolean(document.getElementById("toggle-question-mark")?.checked);
-        const cEnabled = Boolean(document.getElementById("toggle-chording")?.checked);
-        const resp = await api(
-          `/api/levels/${lvl.id}/play?questionMarkEnabled=${qEnabled}&chordingEnabled=${cEnabled}`,
-          { method: "POST" }
-        );
-        applySessionPayload(resp);
-        switchView("play");
+        showLevelFeedback("");
+        btnPlay.disabled = true;
+        btnPlay.textContent = "Đang mở...";
+        try {
+          const qEnabled = Boolean(document.getElementById("toggle-question-mark")?.checked);
+          const cEnabled = Boolean(document.getElementById("toggle-chording")?.checked);
+          const resp = await api(
+            `/api/levels/${encodeURIComponent(lvl.id)}/play?questionMarkEnabled=${qEnabled}&chordingEnabled=${cEnabled}`,
+            { method: "POST" }
+          );
+          applySessionPayload(resp);
+          switchView("play");
+        } catch (err) {
+          showLevelFeedback(`Không mở được cấp độ '${lvl.name}': ${err.message}`);
+        } finally {
+          btnPlay.disabled = false;
+          btnPlay.textContent = "Chơi";
+        }
       });
 
       const btnDiff = document.createElement("button");
       btnDiff.type = "button";
       btnDiff.className = "btn-mini";
       btnDiff.textContent = "Phân tích độ khó";
-      btnDiff.addEventListener("click", () => analyzeAndShowLevelDifficulty(lvl.id));
+      btnDiff.addEventListener("click", async () => {
+        btnDiff.disabled = true;
+        try {
+          await analyzeAndShowLevelDifficulty(lvl.id);
+        } finally {
+          btnDiff.disabled = false;
+        }
+      });
 
       const btnExport = document.createElement("button");
       btnExport.type = "button";
       btnExport.className = "btn-mini";
       btnExport.textContent = "Xuất JSON";
       btnExport.addEventListener("click", async () => {
+        btnExport.disabled = true;
         try {
-          const exported = await api(`/api/levels/${lvl.id}/export`);
+          const exported = await api(`/api/levels/${encodeURIComponent(lvl.id)}/export`);
           downloadJsonFile(`${lvl.id}.json`, exported);
           const box = document.getElementById("lvl-import-json");
           if (box) box.value = JSON.stringify(exported, null, 2);
           showBoxMessage("level-import-feedback", `Đã xuất cấp độ '${lvl.name}' (schemaVersion ${exported.schemaVersion}).`, true);
         } catch (err) {
           showBoxMessage("level-import-feedback", `Xuất JSON thất bại: ${err.message}`);
+        } finally {
+          btnExport.disabled = false;
         }
       });
 
@@ -1903,12 +1948,15 @@ async function refreshLevelsCatalog() {
         btnDel.textContent = "Xóa";
         btnDel.addEventListener("click", async () => {
           if (!window.confirm(`Xác nhận xóa Custom Level '${lvl.name}' (${lvl.id})?`)) return;
+          btnDel.disabled = true;
           try {
-            await api(`/api/levels/${lvl.id}`, { method: "DELETE" });
+            await api(`/api/levels/${encodeURIComponent(lvl.id)}`, { method: "DELETE" });
             showLevelFeedback(`Đã xóa cấp độ '${lvl.name}'.`, true);
             await refreshLevelsCatalog();
           } catch (err) {
             showLevelFeedback(`Không thể xóa: ${err.message}`);
+          } finally {
+            btnDel.disabled = false;
           }
         });
         actions.appendChild(btnDel);
@@ -1925,11 +1973,16 @@ async function refreshLevelsCatalog() {
 
 async function createQuickCustomLevel() {
   showLevelFeedback("");
+  const btn = document.getElementById("btn-lvl-create");
   const name = document.getElementById("lvl-create-name")?.value?.trim() || "Custom Level";
   const id = document.getElementById("lvl-create-id")?.value?.trim() || null;
   const width = Number.parseInt(document.getElementById("lvl-create-w")?.value || "10", 10);
   const height = Number.parseInt(document.getElementById("lvl-create-h")?.value || "10", 10);
   const mineCount = Number.parseInt(document.getElementById("lvl-create-m")?.value || "14", 10);
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Đang tạo...";
+  }
   try {
     const res = await api("/api/levels", {
       method: "POST",
@@ -1947,6 +2000,11 @@ async function createQuickCustomLevel() {
     await refreshLevelsCatalog();
   } catch (err) {
     showLevelFeedback(err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Tạo Custom Level";
+    }
   }
 }
 
@@ -2003,7 +2061,7 @@ function renderActiveSessionsList(activeSessions) {
     card.className = "saved-item";
     const label = escapeHtml(s.levelName || s.difficulty || "Free Play");
     card.innerHTML =
-      `<div><strong>${label}</strong> <span class="muted">(${s.boardWidth}×${s.boardHeight}, ${s.gameStatus} • ${formatTime(s.elapsedSeconds)} • ${s.flagCount ?? 0}🚩)</span></div>`;
+      `<div><strong>${label}</strong> <span class="muted">(${escapeHtml(s.boardWidth)}×${escapeHtml(s.boardHeight)}, ${escapeHtml(s.gameStatus)} • ${escapeHtml(formatTime(s.elapsedSeconds))} • ${escapeHtml(s.flagCount ?? 0)}🚩)</span></div>`;
     const actions = document.createElement("div");
     actions.className = "saved-item-actions";
 
@@ -2011,13 +2069,29 @@ function renderActiveSessionsList(activeSessions) {
     btnResume.type = "button";
     btnResume.className = "btn-mini";
     btnResume.textContent = "Khôi phục";
-    btnResume.addEventListener("click", () => resumeSavedSession(s.sessionId));
+    btnResume.addEventListener("click", async () => {
+      btnResume.disabled = true;
+      btnResume.textContent = "Đang khôi phục...";
+      try {
+        await resumeSavedSession(s.sessionId);
+      } finally {
+        btnResume.disabled = false;
+        btnResume.textContent = "Khôi phục";
+      }
+    });
 
     const btnAbandon = document.createElement("button");
     btnAbandon.type = "button";
     btnAbandon.className = "btn-mini danger";
     btnAbandon.textContent = "Hủy";
-    btnAbandon.addEventListener("click", () => abandonSavedSession(s.sessionId));
+    btnAbandon.addEventListener("click", async () => {
+      btnAbandon.disabled = true;
+      try {
+        await abandonSavedSession(s.sessionId);
+      } finally {
+        btnAbandon.disabled = false;
+      }
+    });
 
     actions.append(btnResume, btnAbandon);
     card.appendChild(actions);
@@ -2179,6 +2253,11 @@ async function runIntegrityCheckFromUi() {
 }
 
 async function exportBackupFromUi() {
+  const btn = document.getElementById("btn-backup-export");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Đang tạo backup...";
+  }
   try {
     const bundle = await api("/api/integrity/backup");
     downloadJsonFile("minesweeper-progress-backup.json", bundle);
@@ -2189,10 +2268,16 @@ async function exportBackupFromUi() {
     );
   } catch (err) {
     showBoxMessage("integrity-feedback", `Backup thất bại: ${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Tải Backup JSON";
+    }
   }
 }
 
 async function restoreBackupFromUi() {
+  const btn = document.getElementById("btn-backup-restore");
   const input = document.getElementById("backup-restore-file");
   const file = input?.files?.[0];
   if (!file) {
@@ -2201,6 +2286,10 @@ async function restoreBackupFromUi() {
   }
   if (!window.confirm("Xác nhận khôi phục Backup? Dữ liệu tiến trình và lịch sử hiện tại sẽ được thay thế bằng bản sao lưu.")) {
     return;
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Đang khôi phục...";
   }
   try {
     const text = await file.text();
@@ -2218,6 +2307,11 @@ async function restoreBackupFromUi() {
     await checkPendingSavedSessions();
   } catch (err) {
     showBoxMessage("integrity-feedback", `Khôi phục thất bại: ${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Khôi phục Backup";
+    }
   }
 }
 
