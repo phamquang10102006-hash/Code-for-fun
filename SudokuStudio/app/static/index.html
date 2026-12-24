@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sudoku Studio — Creator, Solver & Play (4×4 • 9×9 • 16×16)</title>
+  <link rel="stylesheet" href="static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">SK</span>
+      <div>
+        <h1>Sudoku Studio</h1>
+        <p class="subtitle">4×4 • 9×9 • 16×16 (1–9, A–G) • Creator & Difficulty Analyzer</p>
+      </div>
+    </div>
+    <nav class="topnav" aria-label="Điều hướng Sudoku">
+      <a id="hub-back-link" class="nav-btn hidden" href="/" style="text-decoration:none;">← Trang Game</a>
+      <button class="nav-btn active" data-view="creator">Tạo màn (Creator)</button>
+      <button class="nav-btn" data-view="solver">Giải (Solver)</button>
+      <button class="nav-btn" data-view="play">Chơi (Play)</button>
+      <button class="nav-btn" data-view="guide">Hướng dẫn</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- CREATOR VIEW (Phase 3) -->
+    <section id="view-creator" class="view active">
+      <div class="studio-layout">
+        <!-- Left Sidebar: Saved Levels & Import/Export -->
+        <aside class="panel sidebar-panel">
+          <div class="panel-header">
+            <h3>Danh sách màn chơi</h3>
+            <button class="btn btn-sm btn-primary" id="creator-new-btn">+ Tạo mới</button>
+          </div>
+          <div class="filter-stack">
+            <input type="search" id="levels-search" placeholder="Tìm tên hoặc ID..." />
+            <select id="levels-size-filter">
+              <option value="all">Tất cả kích thước</option>
+              <option value="4">Sudoku 4×4 (2×2)</option>
+              <option value="9">Sudoku 9×9 (3×3)</option>
+              <option value="16">Sudoku 16×16 (4×4)</option>
+            </select>
+            <select id="levels-diff-filter">
+              <option value="all">Tất cả độ khó</option>
+              <option value="easy">Dễ (Easy)</option>
+              <option value="medium">Trung bình (Medium)</option>
+              <option value="hard">Khó (Hard)</option>
+              <option value="expert">Chuyên gia (Expert)</option>
+            </select>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="levels-fav-only" />
+              Chỉ hiện màn yêu thích (★)
+            </label>
+          </div>
+          <div id="levels-list" class="levels-list"></div>
+
+          <div class="divider"></div>
+          <h4>Nhập / Xuất JSON (null = ô trống)</h4>
+          <div class="btn-row wrap">
+            <button class="btn btn-sm" id="creator-export-btn">Xuất 1 màn</button>
+            <button class="btn btn-sm" id="creator-export-all-btn">Xuất tất cả</button>
+            <label class="btn btn-sm file-label">
+              Nạp file JSON
+              <input type="file" id="creator-import-file" accept=".json,application/json" hidden />
+            </label>
+          </div>
+          <textarea id="creator-json-box" class="mono-area" rows="5" placeholder='{"size": 9, "boxRows": 3, "boxColumns": 3, "symbols": [...], "puzzle": [[...]]}'></textarea>
+          <div class="btn-row wrap">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="creator-import-overwrite" />
+              Ghi đè nếu trùng ID
+            </label>
+            <button class="btn btn-sm btn-secondary" id="creator-import-btn">Nhập JSON</button>
+          </div>
+        </aside>
+
+        <!-- Main Workspace -->
+        <div class="workspace-col">
+          <div id="creator-status-banner" class="banner hidden"></div>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>Bảng thiết kế Sudoku</h3>
+              <div class="btn-row wrap" role="group" aria-label="Chọn kích thước bảng">
+                <button class="btn btn-sm size-btn" data-size="4">4×4 (2×2)</button>
+                <button class="btn btn-sm size-btn active" data-size="9">9×9 (3×3)</button>
+                <button class="btn btn-sm size-btn" data-size="16">16×16 (4×4)</button>
+              </div>
+            </div>
+
+            <div class="toolbar-row">
+              <div class="btn-row wrap">
+                <label class="inline-dim">Độ khó mục tiêu
+                  <select id="creator-target-difficulty">
+                    <option value="easy">Dễ (Easy)</option>
+                    <option value="medium" selected>Trung bình (Medium)</option>
+                    <option value="hard">Khó (Hard)</option>
+                    <option value="expert">Chuyên gia (Expert)</option>
+                  </select>
+                </label>
+                <button class="btn btn-sm btn-secondary" id="creator-gen-sol-btn">Sinh lời giải đầy đủ</button>
+                <button class="btn btn-sm btn-primary" id="creator-gen-puzzle-btn">Tạo đề từ lời giải</button>
+              </div>
+              <div class="btn-row wrap">
+                <button class="btn btn-sm" id="creator-toggle-given-btn">Khóa / Mở ô đề bài</button>
+                <button class="btn btn-sm danger-outline" id="creator-clear-cell-btn">Xóa ô đang chọn</button>
+                <button class="btn btn-sm danger-outline" id="creator-clear-board-btn">Xóa toàn bảng</button>
+              </div>
+            </div>
+
+            <div class="creator-board-area">
+              <div id="creator-grid-wrap" class="sudoku-grid-wrap" aria-label="Lưới Sudoku Creator"></div>
+              <div class="keypad-box">
+                <div class="muted small-note" id="creator-keypad-hint">
+                  Chọn ô trên bảng rồi bấm phím hoặc nhập trực tiếp từ bàn phím:
+                </div>
+                <div id="creator-keypad" class="symbol-keypad"></div>
+                <label class="checkbox-inline" style="margin-top:8px;">
+                  <input type="checkbox" id="creator-auto-given" checked />
+                  Đánh dấu ô vừa nhập là ô cố định (đề bài)
+                </label>
+              </div>
+            </div>
+
+            <div class="mini-info" id="creator-board-stats">
+              Kích thước: <strong id="cr-stat-size">9×9</strong> • Ô đã điền: <strong id="cr-stat-filled">0</strong> • Ô trống (<code>null</code>): <strong id="cr-stat-empty">81</strong> • Ô cố định: <strong id="cr-stat-given">0</strong>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>Kiểm tra hợp lệ, Số nghiệm & Độ khó (DifficultyAnalyzer)</h3>
+              <button class="btn btn-primary" id="creator-check-btn">Kiểm tra & Phân tích đề</button>
+            </div>
+            <div id="creator-check-banner" class="banner hidden"></div>
+            <div class="stats-row">
+              <div class="stat-box"><span>Trạng thái</span><strong id="ca-status">-</strong></div>
+              <div class="stat-box"><span>Số nghiệm</span><strong id="ca-solutions">-</strong></div>
+              <div class="stat-box"><span>Độ khó suy ra</span><strong id="ca-difficulty">-</strong></div>
+              <div class="stat-box"><span>Kỹ thuật cần dùng</span><strong id="ca-techniques">-</strong></div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>Thông tin màn chơi & Cấu hình điểm (ScoreManager)</h3>
+              <div class="btn-row wrap">
+                <button class="btn btn-primary" id="creator-save-btn">Lưu màn chơi</button>
+                <button class="btn btn-secondary" id="creator-copy-btn">Sao chép</button>
+                <button class="btn btn-danger" id="creator-delete-btn">Xóa màn</button>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <label>
+                <span>ID màn chơi</span>
+                <input type="text" id="cfg-id" placeholder="vd: sudoku-9x9-1" />
+              </label>
+              <label>
+                <span>Tên màn chơi</span>
+                <input type="text" id="cfg-name" placeholder="Tên màn chơi" />
+              </label>
+              <label class="span-2">
+                <span>Mô tả</span>
+                <input type="text" id="cfg-desc" placeholder="Mô tả ngắn gọn về đề Sudoku" />
+              </label>
+              <label>
+                <span>Độ khó</span>
+                <select id="cfg-difficulty">
+                  <option value="easy">Dễ (Easy)</option>
+                  <option value="medium">Trung bình (Medium)</option>
+                  <option value="hard">Khó (Hard)</option>
+                  <option value="expert">Chuyên gia (Expert)</option>
+                  <option value="custom">Tùy chỉnh (Custom)</option>
+                </select>
+              </label>
+              <label>
+                <span>Đánh dấu xuất bản</span>
+                <select id="cfg-published">
+                  <option value="true" selected>Xuất bản (Published)</option>
+                  <option value="false">Bản nháp (Draft)</option>
+                </select>
+              </label>
+              <label>
+                <span>Chế độ tính điểm</span>
+                <select id="cfg-score-enabled">
+                  <option value="true" selected>Bật tính điểm</option>
+                  <option value="false">Chế độ không tính điểm</option>
+                </select>
+              </label>
+              <label>
+                <span>Điểm hoàn thành (Base)</span>
+                <input type="number" id="cfg-score-base" min="0" value="100" />
+              </label>
+              <label>
+                <span>Thưởng không Hint</span>
+                <input type="number" id="cfg-score-nohint" min="0" value="20" />
+              </label>
+              <label>
+                <span>Thưởng không lỗi</span>
+                <input type="number" id="cfg-score-noerr" min="0" value="20" />
+              </label>
+              <label>
+                <span>Phạt mỗi Hint</span>
+                <input type="number" id="cfg-score-hintpen" min="0" value="5" />
+              </label>
+              <label>
+                <span>Phạt mỗi lỗi</span>
+                <input type="number" id="cfg-score-errpen" min="0" value="2" />
+              </label>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- SOLVER VIEW (Phase 5) -->
+    <section id="view-solver" class="view">
+      <div class="solver-layout">
+        <div class="workspace-col">
+          <section class="panel">
+            <div class="panel-header">
+              <h3>1. Nhập đề Sudoku (4×4 • 9×9 • 16×16)</h3>
+              <div class="btn-row wrap">
+                <button class="btn btn-sm" id="solver-from-creator-btn">Lấy từ Creator</button>
+                <select id="solver-load-level-select">
+                  <option value="">-- Nạp từ màn đã lưu --</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="toolbar-row">
+              <div class="btn-row wrap" role="group" aria-label="Kích thước Solver">
+                <button class="btn btn-sm solver-size-btn" data-solver-size="4">4×4 (2×2)</button>
+                <button class="btn btn-sm solver-size-btn active" data-solver-size="9">9×9 (3×3)</button>
+                <button class="btn btn-sm solver-size-btn" data-solver-size="16">16×16 (4×4)</button>
+              </div>
+              <button class="btn btn-sm danger-outline" id="solver-clear-btn">Xóa bảng</button>
+            </div>
+
+            <div class="tabs" role="tablist">
+              <button class="tab-btn active" data-solver-tab="grid">Nhập trên bảng</button>
+              <button class="tab-btn" data-solver-tab="text">Nhập Text</button>
+              <button class="tab-btn" data-solver-tab="json">Nhập JSON</button>
+            </div>
+
+            <div id="solver-tab-grid" class="tab-panel active">
+              <div class="creator-board-area">
+                <div id="solver-input-grid-wrap" class="sudoku-grid-wrap" aria-label="Bảng nhập Solver"></div>
+                <div class="keypad-box">
+                  <div class="muted small-note">Chọn ô rồi bấm nút hoặc phím (đề ban đầu):</div>
+                  <div id="solver-keypad" class="symbol-keypad"></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="solver-tab-text" class="tab-panel">
+              <p class="muted small-note">Mỗi dòng là một hàng (`0` hoặc `.` cho ô trống, chuẩn hóa thành `null`; `16×16` dùng `1–9` và `A–G`).</p>
+              <textarea id="solver-text-input" class="mono-area" rows="10">530070000
+600195000
+098000060
+800060003
+400803001
+700020006
+060000280
+000419005
+000080079</textarea>
+              <div class="btn-row wrap" style="margin-top:8px;">
+                <button class="btn btn-secondary" id="solver-parse-text-btn">Kiểm tra & Nạp Text</button>
+              </div>
+            </div>
+
+            <div id="solver-tab-json" class="tab-panel">
+              <p class="muted small-note">JSON chuẩn dùng <code>null</code> cho ô trống (hỗ trợ chuẩn hóa <code>0</code>, <code>"."</code>, <code>""</code> → <code>null</code>).</p>
+              <textarea id="solver-json-input" class="mono-area" rows="10"></textarea>
+              <div class="btn-row wrap" style="margin-top:8px;">
+                <button class="btn btn-secondary" id="solver-parse-json-btn">Kiểm tra & Nạp JSON</button>
+                <button class="btn btn-sm" id="solver-sync-json-btn">Xem JSON chuẩn hiện tại</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3>2. Giới hạn tìm kiếm & Chạy Solver</h3>
+            </div>
+            <div class="form-grid">
+              <label>
+                <span>Giới hạn trạng thái (max_states)</span>
+                <input type="number" id="solver-max-states" min="1" max="500000" value="50000" />
+              </label>
+              <label>
+                <span>Giới hạn thời gian (giây)</span>
+                <input type="number" id="solver-timeout" min="0.5" max="60" step="0.5" value="5" />
+              </label>
+              <label>
+                <span>Số nghiệm tối đa (max_solutions)</span>
+                <input type="number" id="solver-max-solutions" min="1" max="20" value="2" />
+              </label>
+            </div>
+            <div class="btn-row wrap" style="margin-top:12px;">
+              <button class="btn btn-primary" id="solver-run-btn">Giải Sudoku (Solve)</button>
+              <button class="btn btn-sm" id="solver-edit-mode-btn">Chỉnh sửa đề / Xóa kết quả</button>
+            </div>
+          </section>
+        </div>
+
+        <div class="workspace-col">
+          <section class="panel">
+            <div class="panel-header">
+              <h3>3. Kết quả Solver & Lịch sử suy luận</h3>
+              <span class="pill" id="solver-status-badge">Sẵn sàng</span>
+            </div>
+
+            <div id="solver-loading-box" class="loading-box hidden" role="status" aria-live="polite">
+              <span class="spinner" aria-hidden="true"></span>
+              <span id="solver-loading-text">Đang giải Sudoku...</span>
+            </div>
+
+            <div id="solver-status-banner" class="banner hidden"></div>
+
+            <div class="stats-row" style="margin-bottom:10px;">
+              <div class="stat-box"><span>Kích thước</span><strong id="sv-size">9×9</strong></div>
+              <div class="stat-box"><span>Trạng thái</span><strong id="sv-status">-</strong></div>
+              <div class="stat-box"><span>Số nghiệm</span><strong id="sv-sol-count">-</strong></div>
+              <div class="stat-box"><span>Trạng thái duyệt</span><strong id="sv-states">-</strong></div>
+              <div class="stat-box"><span>Thời gian (ms)</span><strong id="sv-time">-</strong></div>
+            </div>
+
+            <div id="solver-solution-tabs" class="btn-row wrap hidden" style="margin-bottom:10px;"></div>
+
+            <div id="solver-result-grid-wrap" class="sudoku-grid-wrap" aria-label="Bảng kết quả Solver"></div>
+
+            <div class="divider"></div>
+            <h4>4. Solution Player — Phát lại từng bước suy luận</h4>
+            <div class="btn-row wrap" style="margin-bottom:8px;">
+              <button class="btn btn-sm" id="sp-reset-btn">Đặt lại</button>
+              <button class="btn btn-sm" id="sp-prev-btn">◀ Bước trước</button>
+              <button class="btn btn-sm btn-primary" id="sp-play-btn">▶ Tự động phát</button>
+              <button class="btn btn-sm" id="sp-pause-btn">⏸ Tạm dừng</button>
+              <button class="btn btn-sm" id="sp-next-btn">Bước tiếp ▶</button>
+              <select id="sp-speed" aria-label="Tốc độ phát">
+                <option value="1200">Chậm (1.2s)</option>
+                <option value="700" selected>Vừa (0.7s)</option>
+                <option value="300">Nhanh (0.3s)</option>
+              </select>
+            </div>
+            <div id="solver-steps-summary" class="mini-info">Chạy Solver để tải lịch sử các bước suy luận thực tế.</div>
+            <div id="sp-candidate-changes" class="mini-info hidden"></div>
+            <div id="solver-steps-list" class="timeline-list"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- PLAY VIEW (Phase 6) -->
+    <section id="view-play" class="view">
+      <div class="studio-layout">
+        <aside class="panel sidebar-panel">
+          <div class="panel-header">
+            <h3>Chọn màn chơi</h3>
+          </div>
+          <div class="filter-stack">
+            <select id="play-level-select"></select>
+            <button class="btn btn-sm" id="play-from-creator-btn">Chơi màn đang vẽ ở Creator</button>
+          </div>
+          <div class="divider"></div>
+          <h4>Tùy chọn hỗ trợ</h4>
+          <div class="filter-stack">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="play-note-mode-toggle" />
+              Chế độ ghi chú (Candidate Notes)
+            </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="play-show-candidates-toggle" />
+              Hiển thị ứng viên hợp lệ tự động
+            </label>
+          </div>
+          <div class="mini-info small-note" id="play-validation-note">
+            Kiểm tra lỗi luôn bật: đánh dấu trùng hàng/cột/khối và sai đáp án ngay khi nhập.
+          </div>
+          <div class="divider"></div>
+          <h4>Lưu tiến độ & Lịch sử</h4>
+          <div class="btn-row wrap" style="margin-bottom:8px;">
+            <button class="btn btn-sm btn-secondary" id="play-save-progress-btn" style="flex:1;">Lưu tiến độ</button>
+            <button class="btn btn-sm" id="play-load-progress-btn" style="flex:1;">Khôi phục</button>
+          </div>
+          <div id="play-history-list" class="timeline-list" style="max-height:140px;"></div>
+          <div class="divider"></div>
+          <button class="btn btn-sm danger-outline" id="play-restart-btn" style="width:100%;">Chơi lại từ đầu</button>
+          <button class="btn btn-sm btn-primary" id="play-next-level-btn" style="width:100%;margin-top:8px;">Chơi màn tiếp theo ▶</button>
+        </aside>
+
+        <div class="workspace-col">
+          <div id="play-status-banner" class="banner hidden"></div>
+          <div id="play-complete-actions" class="btn-row wrap hidden" style="margin-bottom:12px;">
+            <button class="btn btn-primary" id="play-banner-next-btn">Chơi màn tiếp theo ▶</button>
+            <button class="btn" id="play-banner-replay-btn">Chơi lại màn này</button>
+          </div>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h3 id="play-level-title">Chơi Sudoku</h3>
+              <span class="pill" id="play-status-pill">Đang chơi</span>
+            </div>
+
+            <div class="stats-row" style="margin-bottom:12px;">
+              <div class="stat-box"><span>Kích thước</span><strong id="pl-size">9×9</strong></div>
+              <div class="stat-box"><span>Tiến độ</span><strong id="pl-progress">0%</strong></div>
+              <div class="stat-box"><span>Thời gian</span><strong id="pl-timer">00:00</strong></div>
+              <div class="stat-box"><span>Số lỗi</span><strong id="pl-errors">0</strong></div>
+              <div class="stat-box"><span>Điểm số</span><strong id="pl-score">0</strong></div>
+            </div>
+
+            <div class="creator-board-area">
+              <div id="play-grid-wrap" class="sudoku-grid-wrap" aria-label="Bảng chơi Sudoku"></div>
+              <div class="keypad-box">
+                <div class="btn-row wrap" style="margin-bottom:6px;">
+                  <button class="btn btn-sm" id="play-note-btn">✎ Ghi chú: TẮT</button>
+                  <button class="btn btn-sm btn-outline" id="play-hint-btn">Gợi ý (Hint)</button>
+                </div>
+                <div id="play-keypad" class="symbol-keypad"></div>
+                <div id="play-hint-box" class="banner hidden" style="margin-top:8px;"></div>
+                <button class="btn btn-sm btn-secondary hidden" id="play-apply-hint-btn" style="width:100%;margin-top:6px;">Áp dụng ô gợi ý</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- USER GUIDE VIEW (Phase 10) -->
+    <section id="view-guide" class="view">
+      <div class="panel">
+        <div class="panel-header">
+          <h3>Hướng dẫn chơi & sử dụng Sudoku Studio (4×4 • 9×9 • 16×16)</h3>
+        </div>
+        <div class="form-grid">
+          <div class="mini-info" style="margin-top:0;">
+            <h4 style="margin-top:0;">1. Luật chơi & Kích thước chuẩn</h4>
+            <ul>
+              <li><strong>4×4 (khối 2×2)</strong>: Dùng ký hiệu <code>1–4</code>.</li>
+              <li><strong>9×9 (khối 3×3)</strong>: Dùng ký hiệu <code>1–9</code>.</li>
+              <li><strong>16×16 (khối 4×4)</strong>: Dùng thống nhất <code>1–9</code> và <code>A–G</code>.</li>
+              <li>Mỗi hàng, cột và khối chứa mỗi ký hiệu đúng 1 lần; ô trống chuẩn là <code>null</code>.</li>
+            </ul>
+          </div>
+          <div class="mini-info" style="margin-top:0;">
+            <h4 style="margin-top:0;">2. Tạo màn & Phân tích độ khó (Creator)</h4>
+            <ul>
+              <li>Chọn kích thước rồi nhập trực tiếp, sinh lời giải hoặc <strong>Tạo đề từ lời giải</strong> (có kiểm tra duy nhất nghiệm).</li>
+              <li>Độ khó được phân loại bằng cả <strong>số ô trống theo kích thước</strong> lẫn <strong>kỹ thuật Solver cần dùng</strong>.</li>
+              <li>Lưu, sao chép, xóa và Import/Export JSON chuẩn dùng <code>null</code> cho ô trống.</li>
+            </ul>
+          </div>
+          <div class="mini-info" style="margin-top:0;">
+            <h4 style="margin-top:0;">3. Giải tự động & Solution Player</h4>
+            <ul>
+              <li>Hỗ trợ <strong>Nhập trên bảng</strong>, <strong>Nhập Text</strong> (<code>0</code>/<code>.</code> → <code>null</code>) và <strong>Nhập JSON</strong>.</li>
+              <li>Ưu tiên suy luận logic (Naked/Hidden Single, Pair, Pointing Pair, Box-Line Reduction, X-Wing) trước khi dùng Backtracking MRV.</li>
+              <li>Dùng <strong>Solution Player</strong> (Đặt lại, Bước trước, Tự động phát, Bước tiếp) để xem ứng viên trước/sau và phân biệt bước chắc chắn vs giả thiết.</li>
+            </ul>
+          </div>
+          <div class="mini-info" style="margin-top:0;">
+            <h4 style="margin-top:0;">4. Chơi (Play), Hint & Lưu tiến độ</h4>
+            <ul>
+              <li><strong>Kiểm tra lỗi luôn bật</strong>: Báo trùng hàng/cột/khối và sai đáp án (với đề duy nhất nghiệm) hoặc kiểm tra khả giải CSP (với đề nhiều nghiệm).</li>
+              <li>Bật <strong>Ghi chú (Candidate Notes)</strong> để nháp (không tính là giá trị thật, không bị trừ điểm lỗi).</li>
+              <li>Nhấn <strong>Gợi ý (Hint)</strong> để xem kỹ thuật suy luận logic kèm giải thích; nhấn <strong>Lưu tiến độ</strong> để lưu tách biệt với đề gốc.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="static/app.js"></script>
+</body>
+</html>

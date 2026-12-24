@@ -34,10 +34,10 @@ def test_hub_games_registry_and_thumbnails():
         assert "<svg" in thumb_res.text
 
     avail = client.get("/api/games?status=available").json()["games"]
-    assert [g["id"] for g in avail] == ["number_match", "nonogram"]
+    assert [g["id"] for g in avail] == ["number_match", "nonogram", "sudoku"]
 
     in_prog = client.get("/api/games?status=in_progress").json()["games"]
-    assert [g["id"] for g in in_prog] == ["sudoku"]
+    assert in_prog == []
 
 
 def test_clicking_each_game_opens_target_page():
@@ -63,10 +63,14 @@ def test_clicking_each_game_opens_target_page():
     assert r_ng_levels.status_code == 200
     assert len(r_ng_levels.json()["levels"]) >= 3
 
-    # Sudoku remains in_progress placeholder page
-    r_g = client.get("/games/sudoku/")
-    assert r_g.status_code == 200
-    assert "Sudoku" in r_g.text
-    assert "Đang triển khai" in r_g.text
+    # Sudoku mounts full Sudoku Studio live
+    r_sk = client.get("/games/sudoku/")
+    assert r_sk.status_code == 200
+    assert "Sudoku Studio" in r_sk.text
+    assert 'href="static/styles.css"' in r_sk.text
+
+    r_sk_levels = client.get("/games/sudoku/api/levels")
+    assert r_sk_levels.status_code == 200
+    assert len(r_sk_levels.json()["levels"]) >= 3
 
     assert client.get("/games/unknown-game/").status_code == 404

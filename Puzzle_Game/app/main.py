@@ -30,6 +30,13 @@ def _load_nonogram_app() -> FastAPI:
     return ng_module.create_app()
 
 
+def _load_sudoku_app() -> FastAPI:
+    if str(WORKSPACE_ROOT) not in sys.path:
+        sys.path.insert(0, str(WORKSPACE_ROOT))
+    sk_module = importlib.import_module("SudokuStudio.app.main")
+    return sk_module.create_app()
+
+
 def create_hub_app() -> FastAPI:
     app = FastAPI(title="Puzzle_Game Portal", version="1.0.0")
 
@@ -41,6 +48,8 @@ def create_hub_app() -> FastAPI:
     app.mount("/games/number-match", nm_app)
     ng_app = _load_nonogram_app()
     app.mount("/games/nonogram", ng_app)
+    sk_app = _load_sudoku_app()
+    app.mount("/games/sudoku", sk_app)
 
     @app.get("/")
     def game_home() -> FileResponse:

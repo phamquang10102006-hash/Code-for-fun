@@ -1,0 +1,1 @@
+"""SudokuStudio tests package."""

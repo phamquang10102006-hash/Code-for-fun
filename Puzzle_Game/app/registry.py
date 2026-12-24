@@ -78,22 +78,22 @@ GAMES_REGISTRY: tuple[GameEntry, ...] = (
         id="sudoku",
         slug="sudoku",
         name="Sudoku",
-        display_name="Sudoku",
-        status="in_progress",
-        status_label="Đang triển khai",
-        category="Logic Lưới 9×9",
-        tagline="Điền số 1–9 không trùng theo hàng, cột và vùng 3×3",
+        display_name="Sudoku Studio",
+        status="available",
+        status_label="Đã có",
+        category="Logic 4×4 • 9×9 • 16×16",
+        tagline="Sudoku đa kích thước 4×4, 9×9 và 16×16 (1–9, A–G) • Creator, Solver & Play",
         description=(
-            "Bảng câu đố Sudoku cổ điển với chế độ ghi chú ứng viên (pencil marks), "
-            "kiểm tra xung đột thời gian thực và bộ giải tự động."
+            "Sudoku đa kích thước (4×4 khối 2×2, 9×9 khối 3×3, 16×16 khối 4×4 với ký hiệu 1–9 và A–G); "
+            "tích hợp Creator, bộ giải logic + MRV Backtracking, Solution Player, Candidate Notes, Hint và kiểm lỗi trực tiếp."
         ),
         thumbnail="/static/images/sudoku.svg",
         launch_url="/games/sudoku/",
         accent_color="#34d399",
         features=(
-            "Nhiều cấp độ từ Dễ đến Chuyên gia",
-            "Ghi chú nháp & gợi ý logic",
-            "Đang hoàn thiện Engine & giao diện",
+            "Hỗ trợ đầy đủ 4×4, 9×9 và 16×16 (1–9, A–G)",
+            "Creator & DifficultyAnalyzer kết hợp kỹ thuật giải",
+            "Solver + SolutionPlayer + Hint logic & Lưu tiến độ riêng",
         ),
     ),
 )

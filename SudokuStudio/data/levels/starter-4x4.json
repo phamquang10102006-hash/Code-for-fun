@@ -1,0 +1,84 @@
+{
+  "id": "starter-4x4",
+  "name": "Starter 4×4",
+  "description": "Bảng 4×4 (khối 2×2, ký hiệu 1–4) khởi động nhanh.",
+  "size": 4,
+  "boxRows": 2,
+  "boxColumns": 2,
+  "symbols": [
+    "1",
+    "2",
+    "3",
+    "4"
+  ],
+  "puzzle": [
+    [
+      "1",
+      null,
+      null,
+      "4"
+    ],
+    [
+      null,
+      "4",
+      "1",
+      null
+    ],
+    [
+      null,
+      "1",
+      "4",
+      null
+    ],
+    [
+      "4",
+      "3",
+      null,
+      "1"
+    ]
+  ],
+  "solution": [
+    [
+      "1",
+      "2",
+      "3",
+      "4"
+    ],
+    [
+      "3",
+      "4",
+      "1",
+      "2"
+    ],
+    [
+      "2",
+      "1",
+      "4",
+      "3"
+    ],
+    [
+      "4",
+      "3",
+      "2",
+      "1"
+    ]
+  ],
+  "difficulty": "medium",
+  "emptyCellCount": 7,
+  "requiredTechniques": [
+    "NAKED_SINGLE"
+  ],
+  "scoreReward": {
+    "enabled": true,
+    "base": 100,
+    "noHintBonus": 20,
+    "noErrorBonus": 20,
+    "hintPenalty": 5,
+    "errorPenalty": 2
+  },
+  "hasUniqueSolution": true,
+  "isFavorite": false,
+  "published": true,
+  "createdAt": "2026-12-23T11:08:02.630732+00:00",
+  "updatedAt": "2026-12-23T11:08:02.630732+00:00"
+}
