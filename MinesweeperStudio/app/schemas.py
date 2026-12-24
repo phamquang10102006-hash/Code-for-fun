@@ -164,3 +164,24 @@ class DifficultyAnalyzeRequest(BaseModel):
     minePositions: list[list[int]] | None = None
     startCell: list[int] | None = None
     adjacentMineCounts: list[list[int | None]] | None = None
+
+
+class LevelImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    payload: dict
+    conflictPolicy: Literal["reject", "rename", "overwrite"] = "reject"
+    overwritePublished: bool = False
+
+
+class LevelBundleExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    levelIds: list[str] | None = None
+    includeBuiltins: bool = False
+
+
+class BackupRestoreRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    bundle: dict

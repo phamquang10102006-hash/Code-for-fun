@@ -12,6 +12,8 @@ from typing import Any, Callable, Iterable, Sequence
 from .board_model import BoardValidationError, FirstClickMode, GameStatus, InvalidMoveError, MarkState
 from .game_engine import MinesweeperEngine
 from .hint_manager import HintManager, HintType
+from .level_manager import LevelManager, LevelNotFoundError
+from .persistence_utils import compute_puzzle_signature
 from .progress_and_stats import ProgressManager
 from .score_manager import ScoreConfig, ScoreManager
 
@@ -28,6 +30,8 @@ class _SessionRecord:
     chording_enabled: bool = True
     level_id: str | None = None
     level_name: str | None = None
+    puzzle_signature: str | None = None
+    restored: bool = False
     clock: Callable[[], float] = time.monotonic
     accumulated_seconds: float = 0.0
     playing_started_at: float | None = None
@@ -73,6 +77,7 @@ class _SessionRecord:
             payload_state["levelName"] = self.level_name
         return {
             "sessionId": self.session_id,
+            "restored": self.restored,
             "state": payload_state,
             "settings": {
                 "playMode": self.play_mode,
@@ -137,13 +142,101 @@ class GameplaySessionManager:
                 score_breakdown=breakdown,
             )
 
+    def _persist_active_session(self, rec: _SessionRecord) -> None:
+        if not self._persist_progress or rec.completion_recorded:
+            return
+        if rec.engine.game_status not in (GameStatus.READY, GameStatus.PLAYING, GameStatus.PAUSED):
+            return
+        snapshot = rec.engine.export_internal_recovery_snapshot()
+        ProgressManager().save_active_session(
+            session_id=rec.session_id,
+            level_id=rec.level_id,
+            level_name=rec.level_name,
+            play_mode=rec.play_mode,
+            chording_enabled=rec.chording_enabled,
+            recovery_snapshot=snapshot,
+            puzzle_signature=rec.puzzle_signature,
+        )
+
+    def _try_restore_from_disk(self, session_id: str) -> _SessionRecord | None:
+        if not self._persist_progress:
+            return None
+        saved = ProgressManager().load_active_session_snapshot(session_id)
+        if saved is None:
+            return None
+        recovery = saved.get("recoverySnapshot")
+        if not isinstance(recovery, dict):
+            return None
+
+        level_id = saved.get("levelId")
+        saved_sig = saved.get("puzzleSignature")
+        if level_id:
+            try:
+                lvl = LevelManager().get_level(str(level_id), include_layout=True)
+                if lvl.get("minePositions") is not None:
+                    current_sig = lvl.get("puzzleSignature") or compute_puzzle_signature(
+                        width=int(lvl["width"]),
+                        height=int(lvl["height"]),
+                        mine_count=int(lvl["mineCount"]),
+                        mine_positions=lvl.get("minePositions"),
+                        start_cell=lvl.get("startCell"),
+                    )
+                    if saved_sig and saved_sig != current_sig:
+                        raise ValueError(
+                            f"Phiên '{session_id}' không tương thích vì bố cục level '{level_id}' đã thay đổi."
+                        )
+                else:
+                    if (
+                        int(lvl["width"]) != int(recovery.get("width", recovery.get("boardWidth", -1)))
+                        or int(lvl["height"]) != int(recovery.get("height", recovery.get("boardHeight", -1)))
+                        or int(lvl["mineCount"]) != int(recovery.get("mineCount", -1))
+                    ):
+                        raise ValueError(
+                            f"Phiên '{session_id}' không tương thích vì thông số level '{level_id}' đã thay đổi."
+                        )
+            except LevelNotFoundError:
+                pass
+
+        engine = MinesweeperEngine.from_internal_recovery_snapshot(recovery)
+        if engine.game_status in (GameStatus.WON, GameStatus.LOST):
+            ProgressManager().abandon_active_session(session_id, count_as_abandoned=False)
+            return None
+
+        now = self._clock()
+        return _SessionRecord(
+            session_id=session_id,
+            engine=engine,
+            play_mode=str(saved.get("playMode") or "random"),
+            chording_enabled=bool(saved.get("chordingEnabled", True)),
+            level_id=level_id,
+            level_name=saved.get("levelName"),
+            puzzle_signature=saved_sig,
+            restored=True,
+            clock=self._clock,
+            accumulated_seconds=float(engine.elapsed_seconds),
+            playing_started_at=now if engine.game_status == GameStatus.PLAYING else None,
+        )
+
     def _get_record(self, session_id: str) -> _SessionRecord:
         with self._registry_lock:
             rec = self._sessions.get(session_id)
-            if rec is None:
-                raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
-            self._sessions.move_to_end(session_id)
-            return rec
+            if rec is not None:
+                self._sessions.move_to_end(session_id)
+                return rec
+
+        restored = self._try_restore_from_disk(session_id)
+        if restored is None:
+            raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
+
+        with self._registry_lock:
+            existing = self._sessions.get(session_id)
+            if existing is not None:
+                self._sessions.move_to_end(session_id)
+                return existing
+            self._sessions[session_id] = restored
+            while len(self._sessions) > self._max_sessions:
+                self._sessions.popitem(last=False)
+            return restored
 
     def create_session(
         self,
@@ -199,6 +292,13 @@ class GameplaySessionManager:
             start_cell=start_cell,
         )
         sid = uuid.uuid4().hex[:12]
+        sig = compute_puzzle_signature(
+            width=engine.width,
+            height=engine.height,
+            mine_count=engine.mine_count,
+            mine_positions=mine_positions,
+            start_cell=start_cell,
+        )
         rec = _SessionRecord(
             session_id=sid,
             engine=engine,
@@ -206,6 +306,8 @@ class GameplaySessionManager:
             chording_enabled=bool(chording_enabled),
             level_id=level_id,
             level_name=level_name,
+            puzzle_signature=sig,
+            restored=False,
             clock=self._clock,
         )
         with self._registry_lock:
@@ -214,6 +316,7 @@ class GameplaySessionManager:
                 self._sessions.popitem(last=False)
         st = rec.engine.get_state()
         self._finalize_score_and_progress(rec, st)
+        self._persist_active_session(rec)
         return rec.build_response(st)
 
     def get_state(self, session_id: str) -> dict[str, Any]:
@@ -245,6 +348,7 @@ class GameplaySessionManager:
             rec.sync_timer_on_transition(prev, rec.engine.game_status)
             state["elapsedSeconds"] = rec.engine.elapsed_seconds
             self._finalize_score_and_progress(rec, state)
+            self._persist_active_session(rec)
             return rec.build_response(state)
 
     def mark(
@@ -271,6 +375,7 @@ class GameplaySessionManager:
                 )
             rec.sync_timer_on_transition(prev, rec.engine.game_status)
             state["elapsedSeconds"] = rec.engine.elapsed_seconds
+            self._persist_active_session(rec)
             return rec.build_response(state)
 
     def chord(self, session_id: str, row: int, col: int) -> dict[str, Any]:
@@ -284,6 +389,7 @@ class GameplaySessionManager:
             rec.sync_timer_on_transition(prev, rec.engine.game_status)
             state["elapsedSeconds"] = rec.engine.elapsed_seconds
             self._finalize_score_and_progress(rec, state)
+            self._persist_active_session(rec)
             return rec.build_response(state)
 
     def update_settings(
@@ -300,6 +406,7 @@ class GameplaySessionManager:
             if chording_enabled is not None:
                 rec.chording_enabled = bool(chording_enabled)
             rec.refresh_elapsed()
+            self._persist_active_session(rec)
             return rec.build_response()
 
     def pause(self, session_id: str) -> dict[str, Any]:
@@ -309,6 +416,7 @@ class GameplaySessionManager:
             rec.refresh_elapsed()
             rec.engine.pause()
             rec.sync_timer_on_transition(prev, rec.engine.game_status)
+            self._persist_active_session(rec)
             return rec.build_response()
 
     def resume(self, session_id: str) -> dict[str, Any]:
@@ -317,6 +425,7 @@ class GameplaySessionManager:
             prev = rec.engine.game_status
             rec.engine.resume()
             rec.sync_timer_on_transition(prev, rec.engine.game_status)
+            self._persist_active_session(rec)
             return rec.build_response()
 
     def restart(self, session_id: str, *, new_seed: int | None = None) -> dict[str, Any]:
@@ -325,7 +434,25 @@ class GameplaySessionManager:
             state = rec.engine.restart(new_seed=new_seed)
             rec.reset_timer()
             state["elapsedSeconds"] = 0
+            self._persist_active_session(rec)
             return rec.build_response(state)
+
+    def abandon_session(self, session_id: str) -> dict[str, Any]:
+        """Explicitly abandon an unfinished session without counting it as won/lost/completed."""
+        rec: _SessionRecord | None = None
+        with self._registry_lock:
+            rec = self._sessions.get(session_id)
+            if rec is not None:
+                if rec.engine.game_status in (GameStatus.WON, GameStatus.LOST):
+                    raise InvalidMoveError("Không thể hủy (abandon) một ván đã hoàn thành.")
+                self._sessions.pop(session_id, None)
+
+        removed_disk = False
+        if self._persist_progress:
+            removed_disk = ProgressManager().abandon_active_session(session_id, count_as_abandoned=True)
+        if rec is None and not removed_disk:
+            raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
+        return {"sessionId": session_id, "abandoned": True}
 
     def request_hint(
         self,
@@ -371,6 +498,7 @@ class GameplaySessionManager:
             hint["penaltyAmount"] = billing["penaltyAmount"]
             hint["duplicateHint"] = billing["duplicateHint"]
             updated_state = rec.engine.get_state()
+            self._persist_active_session(rec)
             resp = rec.build_response(updated_state)
             resp["hint"] = hint
             return resp

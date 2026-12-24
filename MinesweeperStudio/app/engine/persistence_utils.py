@@ -2,12 +2,37 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
 import threading
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
+
+
+CURRENT_SCHEMA_VERSION = 1
+
+
+def compute_puzzle_signature(
+    *,
+    width: int,
+    height: int,
+    mine_count: int,
+    mine_positions: Sequence[Sequence[int]] | None = None,
+    start_cell: Sequence[int] | None = None,
+) -> str:
+    """Deterministic compatibility signature for saved fixed/custom levels and active progress."""
+    payload = {
+        "width": int(width),
+        "height": int(height),
+        "mineCount": int(mine_count),
+        "minePositions": sorted([int(p[0]), int(p[1])] for p in mine_positions) if mine_positions is not None else None,
+        "startCell": [int(start_cell[0]), int(start_cell[1])] if start_cell is not None else None,
+    }
+    raw = json.dumps(payload, sort_keys=True)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
 
 def get_data_root(data_dir: str | Path | None = None) -> Path:
@@ -45,7 +70,17 @@ def atomic_write_json(path: Path, payload: Any) -> None:
             fh.write(serialized)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp_path, path)
+        last_err: OSError | None = None
+        for attempt in range(8):
+            try:
+                os.replace(tmp_path, path)
+                last_err = None
+                break
+            except PermissionError as exc:
+                last_err = exc
+                time.sleep(0.01 * (attempt + 1))
+        if last_err is not None:
+            raise last_err
     finally:
         if tmp_path.exists():
             try:

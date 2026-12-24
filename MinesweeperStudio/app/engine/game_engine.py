@@ -490,3 +490,130 @@ class MinesweeperEngine:
         if expose_mines:
             payload["minePositions"] = sorted([[r, c] for r, c in self._board.mines])
         return payload
+
+    def export_internal_recovery_snapshot(self) -> dict[str, Any]:
+        """Backend-only snapshot for persisting active sessions across server restarts.
+
+        Contains internal mine layout ONLY when already placed; never exposed directly to UI.
+        """
+        return {
+            "schemaVersion": 1,
+            "difficulty": self.difficulty.value,
+            "width": self._board.width,
+            "height": self._board.height,
+            "mineCount": self._board.mine_count,
+            "firstClickMode": self.first_click_mode.value,
+            "effectiveFirstClickMode": self.effective_first_click_mode.value,
+            "allowFirstClickRelocation": self.allow_first_click_relocation,
+            "questionMarkEnabled": self.question_mark_enabled,
+            "minesPlaced": self._board.mines_placed,
+            "minePositions": sorted([[r, c] for r, c in self._board.mines]) if self._board.mines_placed else None,
+            "startCell": list(self.start_cell) if self.start_cell else None,
+            "firstClickPending": self.first_click_pending,
+            "firstClickPos": list(self.first_click_pos) if self.first_click_pos else None,
+            "revealedCells": sorted([[r, c] for r, c in self.revealed]),
+            "flaggedCells": sorted([[r, c] for r, c in self.flagged]),
+            "questionCells": sorted([[r, c] for r, c in self.questioned]),
+            "explodedCell": list(self.exploded_cell) if self.exploded_cell else None,
+            "gameStatus": self.game_status.value,
+            "elapsedSeconds": self.elapsed_seconds,
+            "revealActions": self.reveal_actions,
+            "hintsUsed": self.hints_used,
+            "hintPenalty": self.hint_penalty,
+            "hintPenaltyPerHint": self.hint_penalty_per_hint,
+            "hintHistory": list(self.hint_history),
+            "chargedHintSignatures": sorted(self._charged_hint_signatures),
+            "score": self.score,
+            "autoAppliedActions": list(self.auto_applied_actions),
+        }
+
+    @classmethod
+    def from_internal_recovery_snapshot(cls, data: dict[str, Any]) -> "MinesweeperEngine":
+        """Rehydrate an active/paused engine cleanly from a validated backend recovery snapshot."""
+        if not isinstance(data, dict):
+            raise BoardValidationError("Recovery snapshot must be an object.")
+        schema_ver = int(data.get("schemaVersion", 1))
+        if schema_ver < 1 or schema_ver > 1:
+            raise BoardValidationError(f"Unsupported recovery snapshot schemaVersion: {schema_ver}.")
+
+        mines_placed = bool(data.get("minesPlaced", False))
+        mine_positions = data.get("minePositions")
+        if mines_placed and mine_positions is None:
+            raise BoardValidationError("Snapshot claims minesPlaced=True but minePositions is missing.")
+        if not mines_placed and mine_positions is not None:
+            mine_positions = None
+
+        for req_key in ("width", "height", "mineCount"):
+            if req_key not in data or isinstance(data[req_key], bool) or not isinstance(data[req_key], int):
+                raise BoardValidationError(f"Recovery snapshot missing valid integer '{req_key}'.")
+
+        eng = cls(
+            difficulty=str(data.get("difficulty", "custom")),
+            width=int(data["width"]),
+            height=int(data["height"]),
+            mine_count=int(data["mineCount"]),
+            first_click_mode=str(data.get("firstClickMode", FirstClickMode.SAFE_ZERO_REGION.value)),
+            allow_first_click_relocation=bool(data.get("allowFirstClickRelocation", False)),
+            question_mark_enabled=bool(data.get("questionMarkEnabled", False)),
+            seed=None,
+            mine_positions=mine_positions,
+            start_cell=data.get("startCell"),
+        )
+
+        eff_mode_raw = data.get("effectiveFirstClickMode")
+        if eff_mode_raw:
+            eng.effective_first_click_mode = FirstClickMode(str(eff_mode_raw).strip().upper())
+
+        eng.first_click_pending = bool(data.get("firstClickPending", True))
+        fc_pos = data.get("firstClickPos")
+        if fc_pos is not None:
+            eng._board.require_in_bounds(int(fc_pos[0]), int(fc_pos[1]))
+            eng.first_click_pos = (int(fc_pos[0]), int(fc_pos[1]))
+
+        status = GameStatus(str(data.get("gameStatus", GameStatus.READY.value)).strip().upper())
+        eng.game_status = status
+
+        rev_set: set[tuple[int, int]] = set()
+        for p in data.get("revealedCells", []):
+            r, c = int(p[0]), int(p[1])
+            eng._board.require_in_bounds(r, c)
+            if eng._board.is_mine(r, c) and status != GameStatus.LOST:
+                raise BoardValidationError(f"Corrupt snapshot: revealed cell ({r}, {c}) is a mine in {status.value} state.")
+            rev_set.add((r, c))
+
+        flg_set: set[tuple[int, int]] = set()
+        for p in data.get("flaggedCells", []):
+            r, c = int(p[0]), int(p[1])
+            eng._board.require_in_bounds(r, c)
+            if (r, c) in rev_set:
+                raise BoardValidationError(f"Corrupt snapshot: cell ({r}, {c}) cannot be both revealed and flagged.")
+            flg_set.add((r, c))
+
+        q_set: set[tuple[int, int]] = set()
+        for p in data.get("questionCells", []):
+            r, c = int(p[0]), int(p[1])
+            eng._board.require_in_bounds(r, c)
+            if (r, c) in rev_set or (r, c) in flg_set:
+                raise BoardValidationError(f"Corrupt snapshot: cell ({r}, {c}) overlaps revealed/flagged.")
+            q_set.add((r, c))
+
+        eng.revealed = rev_set
+        eng.flagged = flg_set
+        eng.questioned = q_set
+
+        exp_cell = data.get("explodedCell")
+        if exp_cell is not None:
+            er, ec = int(exp_cell[0]), int(exp_cell[1])
+            eng._board.require_in_bounds(er, ec)
+            eng.exploded_cell = (er, ec)
+
+        eng.set_elapsed_seconds(max(0, int(data.get("elapsedSeconds", 0))))
+        eng.reveal_actions = max(0, int(data.get("revealActions", 0)))
+        eng.hints_used = max(0, int(data.get("hintsUsed", 0)))
+        eng.hint_penalty_per_hint = max(0, int(data.get("hintPenaltyPerHint", 5)))
+        eng.hint_penalty = max(0, int(data.get("hintPenalty", eng.hints_used * eng.hint_penalty_per_hint)))
+        eng.hint_history = list(data.get("hintHistory", []))
+        eng._charged_hint_signatures = set(str(s) for s in data.get("chargedHintSignatures", []))
+        eng.score = max(0, int(data.get("score", 0)))
+        eng.auto_applied_actions = list(data.get("autoAppliedActions", []))
+        return eng

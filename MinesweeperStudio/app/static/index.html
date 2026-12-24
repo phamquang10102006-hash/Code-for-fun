@@ -12,7 +12,7 @@
       <span class="brand-badge">MS</span>
       <div>
         <h1>Minesweeper Studio</h1>
-        <p class="subtitle">Classic Rules • Solver &amp; Probability • Levels &amp; Stats • Phase 8</p>
+        <p class="subtitle">Classic Rules • Solver &amp; Probability • Recovery &amp; Import/Export</p>
       </div>
     </div>
     <nav class="topnav" aria-label="Điều hướng Minesweeper">
@@ -85,10 +85,11 @@
             </label>
           </div>
 
-          <div class="action-buttons">
+          <div class="action-buttons two-rows">
             <button id="btn-new-game" type="button" class="btn primary">Ván mới</button>
             <button id="btn-restart-game" type="button" class="btn secondary">Chơi lại</button>
             <button id="btn-pause-resume" type="button" class="btn ghost">Tạm dừng</button>
+            <button id="btn-abandon-current" type="button" class="btn ghost hidden">Hủy ván</button>
           </div>
 
           <div class="control-group settings-box" style="margin-top:12px;">
@@ -167,6 +168,17 @@
           </div>
 
           <!-- Result Banner (WON / LOST) -->
+          <div id="resume-session-banner" class="resume-banner hidden" role="status">
+            <div>
+              <strong id="resume-banner-title">Có ván chơi dở đang được lưu</strong>
+              <p id="resume-banner-detail" class="muted small-note" style="margin:2px 0 0;"></p>
+            </div>
+            <div class="result-actions">
+              <button type="button" class="btn primary" id="btn-resume-saved-session">Khôi phục ván</button>
+              <button type="button" class="btn ghost" id="btn-abandon-saved-session">Hủy bỏ</button>
+            </div>
+          </div>
+
           <div id="result-banner" class="result-banner hidden" role="status">
             <div class="result-copy">
               <strong id="result-title"></strong>
@@ -539,7 +551,7 @@
             </div>
           </div>
 
-          <div class="mini-card">
+          <div class="mini-card control-group">
             <h3>Lịch sử ván gần đây</h3>
             <div class="table-scroll">
               <table class="stats-table">
@@ -555,6 +567,31 @@
                 <tbody id="history-table-body"></tbody>
               </table>
             </div>
+          </div>
+
+          <div class="mini-card control-group">
+            <div class="saved-maps-header">
+              <h3 style="margin:0;">Phiên đang chơi dở (Active Sessions)</h3>
+              <button id="btn-refresh-active-sessions" type="button" class="btn-mini">Tải lại</button>
+            </div>
+            <div id="active-sessions-list" class="saved-list muted small-note">Chưa có phiên đang chơi dở.</div>
+          </div>
+
+          <div class="mini-card">
+            <h3>Kiểm tra toàn vẹn &amp; Sao lưu dữ liệu</h3>
+            <p class="muted small-note" style="margin:0 0 8px;">
+              Kiểm tra <code>player_progress.json</code>, đồng bộ lại <code>statistics.json</code> từ <code>history.json</code> hoặc sao lưu/khôi phục toàn bộ tiến trình.
+            </p>
+            <div class="action-buttons two-rows">
+              <button id="btn-integrity-check" type="button" class="btn secondary">Kiểm tra &amp; Đồng bộ</button>
+              <button id="btn-backup-export" type="button" class="btn ghost">Tải Backup JSON</button>
+            </div>
+            <div class="control-group" style="margin-top:10px;">
+              <label class="field-label" for="backup-restore-file">Khôi phục từ file Backup JSON</label>
+              <input id="backup-restore-file" type="file" accept=".json,application/json" />
+            </div>
+            <button id="btn-backup-restore" type="button" class="btn ghost">Khôi phục Backup</button>
+            <div id="integrity-feedback" class="feedback hidden" role="status"></div>
           </div>
         </section>
 
@@ -593,6 +630,35 @@
             </div>
             <button id="btn-lvl-create" type="button" class="btn primary">Tạo Custom Level</button>
             <div id="level-feedback" class="feedback hidden" role="status"></div>
+          </div>
+
+          <div class="mini-card control-group">
+            <div class="saved-maps-header">
+              <h3 style="margin:0;">Import / Export Cấp độ (JSON)</h3>
+              <button id="btn-lvl-export-all" type="button" class="btn-mini">Xuất Bundle</button>
+            </div>
+            <div class="control-group">
+              <label class="field-label" for="lvl-import-file">Chọn file JSON (.json)</label>
+              <input id="lvl-import-file" type="file" accept=".json,application/json" />
+            </div>
+            <div class="control-group">
+              <label class="field-label" for="lvl-import-json">Hoặc dán JSON cấp độ / bundle</label>
+              <textarea id="lvl-import-json" rows="4" placeholder='{"schemaVersion": 1, "name": "Imported Map", ...}'></textarea>
+            </div>
+            <div class="control-group">
+              <label class="field-label" for="lvl-import-policy">Khi trùng ID</label>
+              <select id="lvl-import-policy">
+                <option value="reject" selected>Từ chối (Reject)</option>
+                <option value="rename">Tự đổi tên ID mới (Rename)</option>
+                <option value="overwrite">Ghi đè (Overwrite)</option>
+              </select>
+            </div>
+            <label class="toggle-row" style="margin-bottom:8px;">
+              <input id="lvl-import-overwrite-pub" type="checkbox" />
+              <span>Cho phép ghi đè Creator Map đã xuất bản (<code>overwritePublished</code>)</span>
+            </label>
+            <button id="btn-lvl-import" type="button" class="btn secondary">Import Level JSON</button>
+            <div id="level-import-feedback" class="feedback hidden" role="status"></div>
           </div>
 
           <div id="difficulty-analysis-box" class="mini-card control-group hidden">

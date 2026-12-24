@@ -35,13 +35,16 @@ from .engine import (
     validate_creator_board,
 )
 from .schemas import (
+    BackupRestoreRequest,
     CellActionRequest,
     CreatorGenerateRequest,
     CreatorSaveMapRequest,
     CreatorValidateRequest,
     DifficultyAnalyzeRequest,
     HintRequest,
+    LevelBundleExportRequest,
     LevelCreateRequest,
+    LevelImportRequest,
     LevelUpdateRequest,
     MarkActionRequest,
     NewGameRequest,
@@ -139,6 +142,26 @@ def create_app() -> FastAPI:
             return sessions.get_state(session_id)
         except SessionNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (BoardValidationError, LevelValidationError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/play/{session_id}/resume-saved")
+    def play_resume_saved(session_id: str) -> dict:
+        try:
+            return sessions.get_state(session_id)
+        except SessionNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (BoardValidationError, LevelValidationError, ValueError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/play/{session_id}/abandon")
+    def play_abandon(session_id: str) -> dict:
+        try:
+            return sessions.abandon_session(session_id)
+        except SessionNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (InvalidMoveError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/play/{session_id}/reveal")
     def play_reveal(session_id: str, req: CellActionRequest) -> dict:
@@ -380,6 +403,41 @@ def create_app() -> FastAPI:
     def list_all_levels() -> dict:
         return _get_level_manager().list_levels()
 
+    @app.post("/api/levels/export")
+    def export_level_bundle(req: LevelBundleExportRequest | None = None) -> dict:
+        payload = req or LevelBundleExportRequest()
+        try:
+            return _get_level_manager().export_bundle(
+                level_ids=payload.levelIds,
+                include_builtins=payload.includeBuiltins,
+            )
+        except LevelNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (LevelValidationError, CreatorValidationError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/levels/import")
+    def import_level_payload(req: LevelImportRequest) -> dict:
+        try:
+            return _get_level_manager().import_levels(
+                req.payload,
+                conflict_policy=req.conflictPolicy,
+                overwrite_published=req.overwritePublished,
+            )
+        except LevelProtectedError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (LevelValidationError, CreatorValidationError, BoardValidationError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/levels/{level_id}/export")
+    def export_single_level(level_id: str) -> dict:
+        try:
+            return _get_level_manager().export_level(level_id)
+        except LevelNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (LevelValidationError, CreatorValidationError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.get("/api/levels/{level_id}")
     def get_level_detail(level_id: str, includeLayout: bool = False) -> dict:
         try:
@@ -500,6 +558,26 @@ def create_app() -> FastAPI:
         except LevelNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except (LevelValidationError, BoardValidationError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # --- Phase 9 Data Integrity & Backup/Restore Endpoints ---
+    @app.get("/api/integrity/check")
+    def integrity_check() -> dict:
+        return _get_progress_manager().verify_and_repair_integrity()
+
+    @app.post("/api/integrity/repair")
+    def integrity_repair() -> dict:
+        return _get_progress_manager().verify_and_repair_integrity()
+
+    @app.get("/api/integrity/backup")
+    def integrity_backup() -> dict:
+        return _get_progress_manager().create_backup()
+
+    @app.post("/api/integrity/restore")
+    def integrity_restore(req: BackupRestoreRequest) -> dict:
+        try:
+            return _get_progress_manager().restore_backup(req.bundle)
+        except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return app

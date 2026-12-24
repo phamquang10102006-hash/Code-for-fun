@@ -115,6 +115,44 @@ function syncToolControls() {
   }
 }
 
+const ACTIVE_SESSION_STORAGE_KEY = "ms_active_session_id";
+let pendingSavedSession = null;
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function downloadJsonFile(filename, data) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function showBoxMessage(elId, message, isInfo = false) {
+  const box = document.getElementById(elId);
+  if (!box) return;
+  if (!message) {
+    box.classList.add("hidden");
+    box.textContent = "";
+    box.classList.remove("info");
+    return;
+  }
+  box.textContent = message;
+  box.classList.toggle("info", Boolean(isInfo));
+  box.classList.remove("hidden");
+}
+
 function applySessionPayload(payload, { preserveHint = false } = {}) {
   const prevRevealed = uiState.state?.revealedCells?.length ?? -1;
   const prevFlags = uiState.state?.flaggedCells?.length ?? -1;
@@ -124,6 +162,29 @@ function applySessionPayload(payload, { preserveHint = false } = {}) {
   uiState.state = payload.state;
   if (payload.settings) {
     uiState.settings = { ...uiState.settings, ...payload.settings };
+  }
+
+  try {
+    const st = uiState.state?.gameStatus;
+    if (st === "WON" || st === "LOST") {
+      if (window.localStorage.getItem(ACTIVE_SESSION_STORAGE_KEY) === payload.sessionId) {
+        window.localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+      }
+    } else if (payload.sessionId) {
+      window.localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, payload.sessionId);
+    }
+  } catch {
+    // Ignore storage unavailability
+  }
+
+  const abandonBtn = document.getElementById("btn-abandon-current");
+  if (abandonBtn) {
+    const isFinished = ["WON", "LOST"].includes(uiState.state?.gameStatus);
+    abandonBtn.classList.toggle("hidden", !uiState.sessionId || isFinished);
+  }
+  if (pendingSavedSession && pendingSavedSession.sessionId === payload.sessionId) {
+    pendingSavedSession = null;
+    document.getElementById("resume-session-banner")?.classList.add("hidden");
   }
 
   const nextRevealed = uiState.state?.revealedCells?.length ?? 0;
@@ -1049,8 +1110,13 @@ async function refreshSavedCreatorMaps() {
       btnDel.className = "btn-mini danger";
       btnDel.textContent = "Xóa";
       btnDel.addEventListener("click", async () => {
-        await api(`/api/creator/maps/${m.id}`, { method: "DELETE" });
-        await refreshSavedCreatorMaps();
+        if (!window.confirm(`Xác nhận xóa bản đồ '${m.name}' (${m.id})?`)) return;
+        try {
+          await api(`/api/creator/maps/${m.id}`, { method: "DELETE" });
+          await refreshSavedCreatorMaps();
+        } catch (err) {
+          showBoxMessage("creator-feedback", err.message);
+        }
       });
 
       actions.append(btnLoad, btnPlayFixed, btnDel);
@@ -1165,9 +1231,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   bindCreatorEvents();
   bindPhase7Events();
   bindPhase8Events();
+  bindPhase9Events();
   renderCreatorBoard();
   await refreshSavedCreatorMaps();
-  await startNewGame();
+  const restored = await tryAutoRestoreOnStartup();
+  if (!restored) {
+    await startNewGame();
+  }
+  await checkPendingSavedSessions();
 });
 
 // ---------------- Phase 7: Hint UI, Solver UI, Probability Visualization, Solution Player & AbortController ----------------
@@ -1807,7 +1878,23 @@ async function refreshLevelsCatalog() {
       btnDiff.textContent = "Phân tích độ khó";
       btnDiff.addEventListener("click", () => analyzeAndShowLevelDifficulty(lvl.id));
 
-      actions.append(btnPlay, btnDiff);
+      const btnExport = document.createElement("button");
+      btnExport.type = "button";
+      btnExport.className = "btn-mini";
+      btnExport.textContent = "Xuất JSON";
+      btnExport.addEventListener("click", async () => {
+        try {
+          const exported = await api(`/api/levels/${lvl.id}/export`);
+          downloadJsonFile(`${lvl.id}.json`, exported);
+          const box = document.getElementById("lvl-import-json");
+          if (box) box.value = JSON.stringify(exported, null, 2);
+          showBoxMessage("level-import-feedback", `Đã xuất cấp độ '${lvl.name}' (schemaVersion ${exported.schemaVersion}).`, true);
+        } catch (err) {
+          showBoxMessage("level-import-feedback", `Xuất JSON thất bại: ${err.message}`);
+        }
+      });
+
+      actions.append(btnPlay, btnDiff, btnExport);
 
       if (lvl.category === "custom") {
         const btnDel = document.createElement("button");
@@ -1815,8 +1902,14 @@ async function refreshLevelsCatalog() {
         btnDel.className = "btn-mini danger";
         btnDel.textContent = "Xóa";
         btnDel.addEventListener("click", async () => {
-          await api(`/api/levels/${lvl.id}`, { method: "DELETE" });
-          await refreshLevelsCatalog();
+          if (!window.confirm(`Xác nhận xóa Custom Level '${lvl.name}' (${lvl.id})?`)) return;
+          try {
+            await api(`/api/levels/${lvl.id}`, { method: "DELETE" });
+            showLevelFeedback(`Đã xóa cấp độ '${lvl.name}'.`, true);
+            await refreshLevelsCatalog();
+          } catch (err) {
+            showLevelFeedback(`Không thể xóa: ${err.message}`);
+          }
         });
         actions.appendChild(btnDel);
       }
@@ -1861,4 +1954,294 @@ function bindPhase8Events() {
   document.getElementById("btn-refresh-stats")?.addEventListener("click", refreshProgressAndStats);
   document.getElementById("btn-refresh-levels")?.addEventListener("click", refreshLevelsCatalog);
   document.getElementById("btn-lvl-create")?.addEventListener("click", createQuickCustomLevel);
+}
+
+// ---------------- Phase 9: Session Recovery, Level Import/Export & UX Hardening ----------------
+
+async function tryAutoRestoreOnStartup() {
+  let savedSid = null;
+  try {
+    savedSid = window.localStorage.getItem(ACTIVE_SESSION_STORAGE_KEY);
+  } catch {
+    return false;
+  }
+  if (!savedSid) return false;
+  try {
+    const resp = await api(`/api/play/${encodeURIComponent(savedSid)}/resume-saved`, { method: "POST" });
+    if (["WON", "LOST"].includes(resp.state?.gameStatus)) {
+      window.localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+      return false;
+    }
+    applySessionPayload(resp, { preserveHint: false });
+    if (resp.restored) {
+      showFeedback(
+        `Đã khôi phục phiên chơi '${savedSid}' (${resp.state.boardWidth}×${resp.state.boardHeight}, ${formatTime(resp.state.elapsedSeconds)}).`,
+        true
+      );
+    }
+    return true;
+  } catch {
+    try {
+      window.localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    return false;
+  }
+}
+
+function renderActiveSessionsList(activeSessions) {
+  const listEl = document.getElementById("active-sessions-list");
+  if (!listEl) return;
+  if (!activeSessions.length) {
+    listEl.textContent = "Chưa có phiên đang chơi dở.";
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  activeSessions.forEach((s) => {
+    const card = document.createElement("div");
+    card.className = "saved-item";
+    const label = escapeHtml(s.levelName || s.difficulty || "Free Play");
+    card.innerHTML =
+      `<div><strong>${label}</strong> <span class="muted">(${s.boardWidth}×${s.boardHeight}, ${s.gameStatus} • ${formatTime(s.elapsedSeconds)} • ${s.flagCount ?? 0}🚩)</span></div>`;
+    const actions = document.createElement("div");
+    actions.className = "saved-item-actions";
+
+    const btnResume = document.createElement("button");
+    btnResume.type = "button";
+    btnResume.className = "btn-mini";
+    btnResume.textContent = "Khôi phục";
+    btnResume.addEventListener("click", () => resumeSavedSession(s.sessionId));
+
+    const btnAbandon = document.createElement("button");
+    btnAbandon.type = "button";
+    btnAbandon.className = "btn-mini danger";
+    btnAbandon.textContent = "Hủy";
+    btnAbandon.addEventListener("click", () => abandonSavedSession(s.sessionId));
+
+    actions.append(btnResume, btnAbandon);
+    card.appendChild(actions);
+    frag.appendChild(card);
+  });
+  listEl.replaceChildren(frag);
+}
+
+async function checkPendingSavedSessions() {
+  try {
+    const res = await api("/api/progress");
+    const sessions = res.progress?.activeSessions || [];
+    renderActiveSessionsList(sessions);
+
+    const other = sessions.find(
+      (s) => s.sessionId !== uiState.sessionId && (s.revealActions > 0 || s.flagCount > 0 || s.gameStatus !== "READY")
+    );
+    const banner = document.getElementById("resume-session-banner");
+    const detail = document.getElementById("resume-banner-detail");
+    if (other && banner && detail) {
+      pendingSavedSession = other;
+      detail.textContent = `${other.levelName || other.difficulty} • ${other.boardWidth}×${other.boardHeight} • ${other.gameStatus} • ${formatTime(other.elapsedSeconds)}`;
+      banner.classList.remove("hidden");
+    } else if (banner) {
+      pendingSavedSession = null;
+      banner.classList.add("hidden");
+    }
+  } catch {
+    // Non-fatal startup check
+  }
+}
+
+async function resumeSavedSession(sessionId) {
+  if (!sessionId) return;
+  try {
+    const resp = await api(`/api/play/${encodeURIComponent(sessionId)}/resume-saved`, { method: "POST" });
+    applySessionPayload(resp);
+    switchView("play");
+    showFeedback(`Đã khôi phục ván chơi '${sessionId}'.`, true);
+    await checkPendingSavedSessions();
+  } catch (err) {
+    showFeedback(`Không khôi phục được phiên '${sessionId}': ${err.message}`);
+  }
+}
+
+async function abandonSavedSession(sessionId) {
+  if (!sessionId) return;
+  if (!window.confirm("Xác nhận hủy bỏ ván chơi dở này? (Ván hủy sẽ không tính vào thống kê Thắng/Thua)")) {
+    return;
+  }
+  try {
+    await api(`/api/play/${encodeURIComponent(sessionId)}/abandon`, { method: "POST" });
+    if (uiState.sessionId === sessionId) {
+      try {
+        window.localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+      await startNewGame();
+    }
+    showFeedback(`Đã hủy ván chơi dở '${sessionId}' (không tính vào Thắng/Thua).`, true);
+    await checkPendingSavedSessions();
+  } catch (err) {
+    showFeedback(`Hủy ván thất bại: ${err.message}`);
+  }
+}
+
+async function exportLevelsBundleFromUi() {
+  const btn = document.getElementById("btn-lvl-export-all");
+  if (btn) btn.disabled = true;
+  try {
+    const bundle = await api("/api/levels/export", {
+      method: "POST",
+      body: JSON.stringify({ includeBuiltins: false }),
+    });
+    downloadJsonFile("minesweeper-levels-bundle.json", bundle);
+    const box = document.getElementById("lvl-import-json");
+    if (box) box.value = JSON.stringify(bundle, null, 2);
+    showBoxMessage(
+      "level-import-feedback",
+      `Đã xuất bundle gồm ${bundle.count} cấp độ Custom/Creator.`,
+      true
+    );
+  } catch (err) {
+    showBoxMessage("level-import-feedback", `Xuất bundle thất bại: ${err.message}`);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function importLevelsFromUi() {
+  showBoxMessage("level-import-feedback", "");
+  const btn = document.getElementById("btn-lvl-import");
+  const rawText = document.getElementById("lvl-import-json")?.value?.trim();
+  const conflictPolicy = document.getElementById("lvl-import-policy")?.value || "reject";
+  const overwritePublished = Boolean(document.getElementById("lvl-import-overwrite-pub")?.checked);
+
+  if (!rawText) {
+    showBoxMessage("level-import-feedback", "Vui lòng chọn file .json hoặc dán nội dung JSON trước khi Import.");
+    return;
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (err) {
+    showBoxMessage("level-import-feedback", `JSON không hợp lệ: ${err.message}`);
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Đang import...";
+  }
+  try {
+    const res = await api("/api/levels/import", {
+      method: "POST",
+      body: JSON.stringify({
+        payload: parsed,
+        conflictPolicy,
+        overwritePublished,
+      }),
+    });
+    const names = (res.levels || []).map((l) => `${l.name} (${l.id})`).join(", ");
+    showBoxMessage(
+      "level-import-feedback",
+      `Import thành công ${res.importedCount} cấp độ: ${names}`,
+      true
+    );
+    await refreshLevelsCatalog();
+    await refreshSavedCreatorMaps();
+  } catch (err) {
+    showBoxMessage("level-import-feedback", `Import thất bại: ${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Import Level JSON";
+    }
+  }
+}
+
+async function runIntegrityCheckFromUi() {
+  const btn = document.getElementById("btn-integrity-check");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api("/api/integrity/repair", { method: "POST" });
+    showBoxMessage(
+      "integrity-feedback",
+      `Toàn vẹn OK (history: ${res.historyCount} ván, activeSessions: ${res.activeGamesCount}, corruptedRecovered: ${res.corruptedRecovered}).`,
+      true
+    );
+    await refreshProgressAndStats();
+    await checkPendingSavedSessions();
+  } catch (err) {
+    showBoxMessage("integrity-feedback", `Lỗi kiểm tra toàn vẹn: ${err.message}`);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function exportBackupFromUi() {
+  try {
+    const bundle = await api("/api/integrity/backup");
+    downloadJsonFile("minesweeper-progress-backup.json", bundle);
+    showBoxMessage(
+      "integrity-feedback",
+      `Đã tạo file Backup JSON (history: ${(bundle.history || []).length} ván).`,
+      true
+    );
+  } catch (err) {
+    showBoxMessage("integrity-feedback", `Backup thất bại: ${err.message}`);
+  }
+}
+
+async function restoreBackupFromUi() {
+  const input = document.getElementById("backup-restore-file");
+  const file = input?.files?.[0];
+  if (!file) {
+    showBoxMessage("integrity-feedback", "Vui lòng chọn file Backup JSON trước khi khôi phục.");
+    return;
+  }
+  if (!window.confirm("Xác nhận khôi phục Backup? Dữ liệu tiến trình và lịch sử hiện tại sẽ được thay thế bằng bản sao lưu.")) {
+    return;
+  }
+  try {
+    const text = await file.text();
+    const bundle = JSON.parse(text);
+    const res = await api("/api/integrity/restore", {
+      method: "POST",
+      body: JSON.stringify({ bundle }),
+    });
+    showBoxMessage(
+      "integrity-feedback",
+      `Đã khôi phục Backup thành công (${res.restoredHistoryCount} ván lịch sử).`,
+      true
+    );
+    await refreshProgressAndStats();
+    await checkPendingSavedSessions();
+  } catch (err) {
+    showBoxMessage("integrity-feedback", `Khôi phục thất bại: ${err.message}`);
+  }
+}
+
+function bindPhase9Events() {
+  document.getElementById("btn-resume-saved-session")?.addEventListener("click", () => {
+    if (pendingSavedSession?.sessionId) resumeSavedSession(pendingSavedSession.sessionId);
+  });
+  document.getElementById("btn-abandon-saved-session")?.addEventListener("click", () => {
+    if (pendingSavedSession?.sessionId) abandonSavedSession(pendingSavedSession.sessionId);
+  });
+  document.getElementById("btn-abandon-current")?.addEventListener("click", () => {
+    if (uiState.sessionId) abandonSavedSession(uiState.sessionId);
+  });
+  document.getElementById("btn-refresh-active-sessions")?.addEventListener("click", checkPendingSavedSessions);
+  document.getElementById("btn-lvl-export-all")?.addEventListener("click", exportLevelsBundleFromUi);
+  document.getElementById("btn-lvl-import")?.addEventListener("click", importLevelsFromUi);
+  document.getElementById("lvl-import-file")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const area = document.getElementById("lvl-import-json");
+    if (area) area.value = text;
+  });
+  document.getElementById("btn-integrity-check")?.addEventListener("click", runIntegrityCheckFromUi);
+  document.getElementById("btn-backup-export")?.addEventListener("click", exportBackupFromUi);
+  document.getElementById("btn-backup-restore")?.addEventListener("click", restoreBackupFromUi);
 }

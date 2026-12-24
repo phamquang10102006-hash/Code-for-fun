@@ -15,7 +15,14 @@ from typing import Any
 
 from .board_model import BoardModel, BoardValidationError, DifficultyPreset, FirstClickMode
 from .creator_manager import CreatorMapNotFoundError, CreatorStorage, validate_creator_board
-from .persistence_utils import atomic_write_json, get_data_root, get_file_lock, safe_read_json
+from .persistence_utils import (
+    CURRENT_SCHEMA_VERSION,
+    atomic_write_json,
+    compute_puzzle_signature,
+    get_data_root,
+    get_file_lock,
+    safe_read_json,
+)
 
 
 class LevelNotFoundError(FileNotFoundError):
@@ -31,6 +38,32 @@ class LevelProtectedError(PermissionError):
 
 
 _VALID_LEVEL_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+
+_ALLOWED_IMPORT_KEYS = frozenset(
+    {
+        "schemaVersion",
+        "exportedAt",
+        "format",
+        "id",
+        "name",
+        "description",
+        "category",
+        "width",
+        "height",
+        "mineCount",
+        "difficulty",
+        "playMode",
+        "seed",
+        "minePositions",
+        "startCell",
+        "firstClickMode",
+        "solvabilityMode",
+        "published",
+        "puzzleSignature",
+        "createdAt",
+        "updatedAt",
+    }
+)
 
 
 def _utc_now_iso() -> str:
@@ -357,7 +390,15 @@ class LevelManager:
                 raise LevelValidationError("Fixed level requires explicit minePositions.")
 
         now = _utc_now_iso()
+        sig = compute_puzzle_signature(
+            width=width,
+            height=height,
+            mine_count=mine_count,
+            mine_positions=normalized_mines,
+            start_cell=normalized_start,
+        )
         return {
+            "schemaVersion": CURRENT_SCHEMA_VERSION,
             "id": level_id,
             "name": str(payload.get("name") or level_id).strip() or level_id,
             "description": str(payload.get("description") or "").strip(),
@@ -373,6 +414,256 @@ class LevelManager:
             "firstClickMode": f_mode,
             "solvabilityMode": str(payload.get("solvabilityMode") or "CLASSIC_RANDOM"),
             "published": published,
+            "puzzleSignature": sig,
             "createdAt": existing_created or now,
             "updatedAt": now,
+        }
+
+    def export_level(self, level_id: str) -> dict[str, Any]:
+        """Export a single level with schemaVersion, metadata, and puzzleSignature."""
+        lvl = self.get_level(level_id, include_layout=True)
+        sig = lvl.get("puzzleSignature") or compute_puzzle_signature(
+            width=int(lvl["width"]),
+            height=int(lvl["height"]),
+            mine_count=int(lvl["mineCount"]),
+            mine_positions=lvl.get("minePositions"),
+            start_cell=lvl.get("startCell"),
+        )
+        exported: dict[str, Any] = {
+            "schemaVersion": CURRENT_SCHEMA_VERSION,
+            "format": "minesweeper-studio-level",
+            "exportedAt": _utc_now_iso(),
+            "id": lvl["id"],
+            "name": lvl["name"],
+            "description": lvl.get("description", ""),
+            "category": lvl.get("category", "custom"),
+            "width": int(lvl["width"]),
+            "height": int(lvl["height"]),
+            "mineCount": int(lvl["mineCount"]),
+            "difficulty": str(lvl.get("difficulty") or "custom").lower(),
+            "playMode": lvl.get("playMode", "fixed" if lvl.get("minePositions") is not None else "random"),
+            "seed": lvl.get("seed"),
+            "minePositions": lvl.get("minePositions"),
+            "startCell": lvl.get("startCell"),
+            "firstClickMode": lvl.get("firstClickMode", FirstClickMode.SAFE_ZERO_REGION.value),
+            "solvabilityMode": lvl.get("solvabilityMode", "CLASSIC_RANDOM"),
+            "published": bool(lvl.get("published", False)),
+            "puzzleSignature": sig,
+        }
+        return exported
+
+    def export_bundle(
+        self,
+        *,
+        level_ids: list[str] | None = None,
+        include_builtins: bool = False,
+    ) -> dict[str, Any]:
+        """Export multiple levels (single bundle JSON) safely."""
+        if level_ids is not None:
+            targets = [str(lid).strip() for lid in level_ids if str(lid).strip()]
+        else:
+            listing = self.list_levels()
+            targets = [item["id"] for item in listing["customLevels"]] + [
+                item["id"] for item in listing["creatorMaps"]
+            ]
+            if include_builtins:
+                targets = [item["id"] for item in listing["presets"]] + targets
+
+        levels: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for lid in targets:
+            if lid in seen:
+                continue
+            seen.add(lid)
+            levels.append(self.export_level(lid))
+
+        return {
+            "schemaVersion": CURRENT_SCHEMA_VERSION,
+            "format": "minesweeper-studio-bundle",
+            "exportedAt": _utc_now_iso(),
+            "count": len(levels),
+            "levels": levels,
+        }
+
+    def _id_exists(self, level_id: str) -> tuple[bool, str | None, bool]:
+        """Return (exists, source_kind, is_published)."""
+        if level_id in self._builtins:
+            return True, "builtin", True
+        custom_path = self.custom_dir / f"{level_id}.json"
+        if custom_path.exists():
+            data, _ = safe_read_json(custom_path, dict)
+            return True, "custom", bool(data.get("published", False))
+        creator_path = self.creator_storage.levels_dir / f"{level_id}.json"
+        if creator_path.exists():
+            data = self.creator_storage.load_map(level_id)
+            return True, "creator", bool(data.get("published", False))
+        return False, None, False
+
+    def _next_available_id(self, base_id: str) -> str:
+        clean_base = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(base_id)).strip("-") or "imported-level"
+        clean_base = clean_base[:54]
+        for idx in range(1, 1000):
+            candidate = f"{clean_base}-copy{idx}" if idx > 1 else f"{clean_base}-imported"
+            exists, _, _ = self._id_exists(candidate)
+            if not exists:
+                return candidate
+        raise LevelValidationError(f"Could not allocate unique ID for '{base_id}'.")
+
+    def _sanitize_import_item(self, raw: Any) -> dict[str, Any]:
+        if not isinstance(raw, dict):
+            raise LevelValidationError("Mỗi mục level import phải là JSON object.")
+
+        unknown_keys = sorted(k for k in raw.keys() if str(k) not in _ALLOWED_IMPORT_KEYS)
+        if unknown_keys:
+            raise LevelValidationError(
+                f"Import payload chứa trường không hợp lệ/không được phép: {', '.join(unknown_keys)}"
+            )
+
+        schema_ver = raw.get("schemaVersion", CURRENT_SCHEMA_VERSION)
+        if isinstance(schema_ver, bool) or not isinstance(schema_ver, int) or schema_ver != CURRENT_SCHEMA_VERSION:
+            raise LevelValidationError(
+                f"schemaVersion không hỗ trợ: {schema_ver!r} (yêu cầu schemaVersion={CURRENT_SCHEMA_VERSION})."
+            )
+
+        if "format" in raw and raw["format"] not in ("minesweeper-studio-level", "minesweeper-studio-bundle", None):
+            raise LevelValidationError(f"Định dạng export không hợp lệ: {raw['format']!r}.")
+
+        for required_key in ("width", "height", "mineCount"):
+            if required_key not in raw:
+                raise LevelValidationError(f"Thiếu trường bắt buộc '{required_key}' trong level import.")
+            if isinstance(raw[required_key], bool) or not isinstance(raw[required_key], int):
+                raise LevelValidationError(f"Trường '{required_key}' phải là số nguyên.")
+
+        mines = raw.get("minePositions")
+        if mines is not None:
+            if not isinstance(mines, list):
+                raise LevelValidationError("minePositions phải là danh sách tọa độ [row, col].")
+            for pair in mines:
+                if (
+                    not isinstance(pair, (list, tuple))
+                    or len(pair) != 2
+                    or isinstance(pair[0], bool)
+                    or isinstance(pair[1], bool)
+                    or not isinstance(pair[0], int)
+                    or not isinstance(pair[1], int)
+                ):
+                    raise LevelValidationError("Mỗi phần tử minePositions phải là [row: int, col: int].")
+
+        start_cell = raw.get("startCell")
+        if start_cell is not None:
+            if (
+                not isinstance(start_cell, (list, tuple))
+                or len(start_cell) != 2
+                or isinstance(start_cell[0], bool)
+                or isinstance(start_cell[1], bool)
+                or not isinstance(start_cell[0], int)
+                or not isinstance(start_cell[1], int)
+            ):
+                raise LevelValidationError("startCell phải là [row: int, col: int].")
+
+        out = dict(raw)
+        if not str(out.get("name") or "").strip():
+            raise LevelValidationError("Tên level ('name') không được để trống.")
+        return out
+
+    def import_levels(
+        self,
+        payload: dict[str, Any],
+        *,
+        conflict_policy: str = "reject",
+        overwrite_published: bool = False,
+    ) -> dict[str, Any]:
+        """Import one level or a level bundle with schema, layout, duplicate-ID and published-map checks."""
+        if conflict_policy not in ("reject", "rename", "overwrite"):
+            raise LevelValidationError("conflictPolicy phải là 'reject', 'rename', hoặc 'overwrite'.")
+        if not isinstance(payload, dict):
+            raise LevelValidationError("Import payload phải là JSON object.")
+
+        if "levels" in payload:
+            allowed_bundle = {"schemaVersion", "format", "exportedAt", "count", "levels"}
+            unknown_top = sorted(k for k in payload.keys() if k not in allowed_bundle)
+            if unknown_top:
+                raise LevelValidationError(
+                    f"Bundle import chứa trường không được phép: {', '.join(unknown_top)}"
+                )
+            schema_ver = payload.get("schemaVersion", CURRENT_SCHEMA_VERSION)
+            if isinstance(schema_ver, bool) or not isinstance(schema_ver, int) or schema_ver != CURRENT_SCHEMA_VERSION:
+                raise LevelValidationError(
+                    f"schemaVersion không hỗ trợ: {schema_ver!r} (yêu cầu {CURRENT_SCHEMA_VERSION})."
+                )
+            raw_levels = payload.get("levels")
+            if not isinstance(raw_levels, list) or not raw_levels:
+                raise LevelValidationError("Bundle 'levels' phải là danh sách khác rỗng.")
+            if len(raw_levels) > 100:
+                raise LevelValidationError("Tối đa 100 levels mỗi lần import.")
+        else:
+            raw_levels = [payload]
+
+        sanitized_items = [self._sanitize_import_item(item) for item in raw_levels]
+
+        imported: list[dict[str, Any]] = []
+        renamed_map: dict[str, str] = {}
+
+        for item in sanitized_items:
+            raw_id = str(item.get("id") or "").strip()
+            if not raw_id:
+                slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(item["name"]).lower()).strip("-")
+                raw_id = f"import-{slug or 'lvl'}-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
+
+            if not _VALID_LEVEL_ID.match(raw_id):
+                raise LevelValidationError(
+                    f"Level id '{raw_id}' không hợp lệ (tránh path traversal; chỉ dùng a-zA-Z0-9_-)."
+                )
+            target_id = raw_id
+            exists, kind, is_published = self._id_exists(raw_id)
+
+            if exists:
+                if kind == "builtin":
+                    if conflict_policy == "rename":
+                        target_id = self._next_available_id(raw_id)
+                        renamed_map[raw_id] = target_id
+                    else:
+                        raise LevelProtectedError(
+                            f"Không thể ghi đè Built-in preset '{raw_id}'. Dùng conflictPolicy='rename'."
+                        )
+                elif kind == "creator":
+                    if conflict_policy == "reject":
+                        raise LevelValidationError(f"Duplicate ID: Creator map '{raw_id}' đã tồn tại.")
+                    if conflict_policy == "rename":
+                        target_id = self._next_available_id(raw_id)
+                        renamed_map[raw_id] = target_id
+                    else:
+                        if is_published and not overwrite_published:
+                            raise LevelProtectedError(
+                                f"Creator map '{raw_id}' đã xuất bản; cần overwritePublished=true để ghi đè."
+                            )
+                        target_id = raw_id
+                elif kind == "custom":
+                    if conflict_policy == "reject":
+                        raise LevelValidationError(f"Duplicate ID: Custom level '{raw_id}' đã tồn tại.")
+                    if conflict_policy == "rename":
+                        target_id = self._next_available_id(raw_id)
+                        renamed_map[raw_id] = target_id
+                    elif is_published and not overwrite_published:
+                        raise LevelProtectedError(
+                            f"Custom level '{raw_id}' đã xuất bản; cần overwritePublished=true để ghi đè."
+                        )
+
+            candidate_payload = {
+                **item,
+                "id": target_id,
+                "overwritePublished": bool(overwrite_published),
+            }
+            if target_id == raw_id and exists and kind == "creator":
+                saved = self.update_custom_level(target_id, candidate_payload)
+            elif target_id == raw_id and exists and kind == "custom":
+                saved = self.update_custom_level(target_id, candidate_payload)
+            else:
+                saved = self.create_custom_level(candidate_payload)
+            imported.append(saved)
+
+        return {
+            "importedCount": len(imported),
+            "levels": imported,
+            "renamedIds": renamed_map,
         }
