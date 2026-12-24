@@ -96,6 +96,28 @@ GAMES_REGISTRY: tuple[GameEntry, ...] = (
             "Solver + SolutionPlayer + Hint logic & Lưu tiến độ riêng",
         ),
     ),
+    GameEntry(
+        id="minesweeper",
+        slug="minesweeper",
+        name="Minesweeper",
+        display_name="Minesweeper Studio",
+        status="in_progress",
+        status_label="Đang triển khai",
+        category="Logic & Xác suất",
+        tagline="Dò mìn cổ điển (9×9, 16×16, 30×16) • Constraint Solver & Probability Analyzer",
+        description=(
+            "Minesweeper Studio tích hợp Gameplay chuẩn (Question Mark tùy chọn), Level Creator, "
+            "Constraint Solver không đọc mìn thật và Probability Analyzer tách suy luận chắc chắn với ước lượng."
+        ),
+        thumbnail="/static/images/minesweeper.svg",
+        launch_url="/games/minesweeper/",
+        accent_color="#f59e0b",
+        features=(
+            "Chuẩn Beginner / Intermediate / Expert / Custom",
+            "Constraint Solver & Probability Analyzer + Solution Player",
+            "Đang triển khai từ Phase 1 (Architecture Foundation)",
+        ),
+    ),
 )
 
 

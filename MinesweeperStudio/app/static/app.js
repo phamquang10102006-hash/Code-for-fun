@@ -1,0 +1,1592 @@
+/* Minesweeper Studio Frontend — Phase 7 Solver UI, Probability, Hint & Solution Player */
+
+const APP_BASE = window.location.pathname.startsWith("/games/minesweeper")
+  ? "/games/minesweeper"
+  : "";
+
+async function api(url, options = {}) {
+  const { signal, headers, ...rest } = options;
+  const res = await fetch(`${APP_BASE}${url}`, {
+    headers: { "Content-Type": "application/json", ...(headers || {}) },
+    signal,
+    ...rest,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+const uiState = {
+  sessionId: null,
+  state: null,
+  settings: {
+    playMode: "random",
+    questionMarkEnabled: false,
+    chordingEnabled: true,
+  },
+  difficulty: "beginner",
+  activeView: "play",
+  activeTool: "reveal", // "reveal" | "flag" | "question"
+  timerIntervalId: null,
+  displaySeconds: 0,
+  busy: false,
+  boardEpoch: 0,
+  activeHint: null,
+  solverAbortController: null,
+  solverRequestSeq: 0,
+  solverResult: null,
+  replay: {
+    stepIndex: 0, // 0 = before step 1; 1..N = after step k
+    playing: false,
+    timerId: null,
+  },
+};
+
+function formatTime(seconds) {
+  const safe = Math.max(0, Number(seconds) || 0);
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function showFeedback(message, isInfo = false) {
+  const box = document.getElementById("play-feedback");
+  if (!box) return;
+  if (!message) {
+    box.classList.add("hidden");
+    box.textContent = "";
+    box.classList.remove("info");
+    return;
+  }
+  box.textContent = message;
+  box.classList.toggle("info", Boolean(isInfo));
+  box.classList.remove("hidden");
+}
+
+function stopTimerTicker() {
+  if (uiState.timerIntervalId !== null) {
+    window.clearInterval(uiState.timerIntervalId);
+    uiState.timerIntervalId = null;
+  }
+}
+
+function syncTimerTicker() {
+  stopTimerTicker();
+  const status = uiState.state?.gameStatus;
+  uiState.displaySeconds = uiState.state?.elapsedSeconds ?? 0;
+  const timerEl = document.getElementById("hud-timer");
+  if (timerEl) timerEl.textContent = formatTime(uiState.displaySeconds);
+
+  if (status === "PLAYING") {
+    uiState.timerIntervalId = window.setInterval(() => {
+      uiState.displaySeconds += 1;
+      if (timerEl) timerEl.textContent = formatTime(uiState.displaySeconds);
+    }, 1000);
+  }
+}
+
+function setActiveTool(tool) {
+  if (tool === "question" && !uiState.settings.questionMarkEnabled) {
+    return;
+  }
+  uiState.activeTool = tool;
+  document.querySelectorAll(".tool-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tool === tool);
+  });
+}
+
+function syncToolControls() {
+  const qEnabled = Boolean(uiState.settings.questionMarkEnabled);
+  const qToggle = document.getElementById("toggle-question-mark");
+  const cToggle = document.getElementById("toggle-chording");
+  const qBtn = document.getElementById("tool-question");
+
+  if (qToggle) qToggle.checked = qEnabled;
+  if (cToggle) cToggle.checked = Boolean(uiState.settings.chordingEnabled);
+
+  if (qBtn) {
+    qBtn.classList.toggle("hidden", !qEnabled);
+    qBtn.disabled = !qEnabled;
+  }
+  if (!qEnabled && uiState.activeTool === "question") {
+    setActiveTool("reveal");
+  }
+}
+
+function applySessionPayload(payload, { preserveHint = false } = {}) {
+  const prevRevealed = uiState.state?.revealedCells?.length ?? -1;
+  const prevFlags = uiState.state?.flaggedCells?.length ?? -1;
+  const prevSession = uiState.sessionId;
+
+  uiState.sessionId = payload.sessionId;
+  uiState.state = payload.state;
+  if (payload.settings) {
+    uiState.settings = { ...uiState.settings, ...payload.settings };
+  }
+
+  const nextRevealed = uiState.state?.revealedCells?.length ?? 0;
+  const nextFlags = uiState.state?.flaggedCells?.length ?? 0;
+  if (
+    !preserveHint &&
+    (prevSession !== uiState.sessionId || prevRevealed !== nextRevealed || prevFlags !== nextFlags)
+  ) {
+    uiState.boardEpoch += 1;
+    uiState.activeHint = null;
+    invalidateSolverState();
+  }
+
+  syncToolControls();
+  renderAll();
+  syncTimerTicker();
+}
+
+function renderHudAndOverlays() {
+  const st = uiState.state;
+  if (!st) return;
+
+  const minesEl = document.getElementById("hud-mines");
+  const revealsEl = document.getElementById("hud-reveals");
+  const flagsEl = document.getElementById("hud-flags");
+  const hintsEl = document.getElementById("hud-hints");
+  const statusEl = document.getElementById("hud-status");
+  const modeEl = document.getElementById("hud-play-mode");
+  const pauseBtn = document.getElementById("btn-pause-resume");
+  const pauseOverlay = document.getElementById("pause-overlay");
+  const banner = document.getElementById("result-banner");
+  const bannerTitle = document.getElementById("result-title");
+  const bannerDetail = document.getElementById("result-detail");
+
+  if (minesEl) minesEl.textContent = String(st.remainingMineCounter);
+  if (revealsEl) revealsEl.textContent = String(st.revealActions ?? 0);
+  if (flagsEl) flagsEl.textContent = String(st.flagCount ?? 0);
+  if (hintsEl) hintsEl.textContent = `${st.hintsUsed ?? 0} (-${st.hintPenalty ?? 0})`;
+  renderHintCard();
+
+  if (statusEl) {
+    statusEl.textContent = st.gameStatus;
+    statusEl.className = "pill";
+    if (st.gameStatus === "WON") statusEl.classList.add("ok");
+    else if (st.gameStatus === "LOST") statusEl.classList.add("lost");
+    else if (st.gameStatus === "PAUSED") statusEl.classList.add("warn");
+  }
+
+  if (modeEl) {
+    const pm = uiState.settings.playMode || "random";
+    if (pm === "fixed") modeEl.textContent = "Fixed Level";
+    else if (pm === "remix") modeEl.textContent = "Remix Sandbox";
+    else modeEl.textContent = "Random Free Play";
+  }
+
+  if (pauseBtn) {
+    if (st.gameStatus === "PAUSED") {
+      pauseBtn.textContent = "Tiếp tục";
+      pauseBtn.disabled = false;
+    } else if (st.gameStatus === "PLAYING") {
+      pauseBtn.textContent = "Tạm dừng";
+      pauseBtn.disabled = false;
+    } else {
+      pauseBtn.textContent = "Tạm dừng";
+      pauseBtn.disabled = true;
+    }
+  }
+
+  if (pauseOverlay) {
+    pauseOverlay.classList.toggle("hidden", st.gameStatus !== "PAUSED");
+  }
+
+  if (banner && bannerTitle && bannerDetail) {
+    banner.classList.remove("won", "lost");
+    if (st.gameStatus === "WON") {
+      banner.classList.add("won");
+      bannerTitle.textContent = "Chiến thắng! Bạn đã mở toàn bộ các ô an toàn.";
+      bannerDetail.textContent =
+        `Độ khó: ${st.difficulty} (${st.boardWidth}×${st.boardHeight}, ${st.mineCount} mìn) • ` +
+        `Thời gian: ${formatTime(st.elapsedSeconds)} • Lần mở: ${st.revealActions}`;
+      banner.classList.remove("hidden");
+    } else if (st.gameStatus === "LOST") {
+      banner.classList.add("lost");
+      const wrongCount = (st.wrongFlags || []).length;
+      bannerTitle.textContent = "Thua cuộc! Bạn đã mở trúng mìn.";
+      bannerDetail.textContent =
+        `Thời gian: ${formatTime(st.elapsedSeconds)} • Cờ đặt sai vị trí: ${wrongCount}. ` +
+        `Classic Mode không áp dụng ErrorPenalty.`;
+      banner.classList.remove("hidden");
+    } else {
+      banner.classList.add("hidden");
+    }
+  }
+}
+
+function renderBoard() {
+  const st = uiState.state;
+  const gridEl = document.getElementById("minesweeper-grid");
+  const scrollFrame = document.getElementById("board-scroll-frame");
+  if (!st || !gridEl) return;
+
+  const w = st.boardWidth;
+  const h = st.boardHeight;
+  const cellSize = w >= 24 ? "28px" : w >= 16 ? "32px" : "36px";
+  const mobileCellSize = w >= 24 ? "28px" : w >= 16 ? "30px" : "34px";
+  gridEl.style.setProperty("--cell-size", cellSize);
+  gridEl.style.setProperty("--cell-size-mobile", mobileCellSize);
+  gridEl.style.gridTemplateColumns = `repeat(${w}, var(--cell-size, 34px))`;
+
+  if (scrollFrame) {
+    scrollFrame.classList.toggle("wide-board", w >= 18);
+  }
+
+  const revealedSet = new Set((st.revealedCells || []).map(([r, c]) => `${r},${c}`));
+  const flaggedSet = new Set((st.flaggedCells || []).map(([r, c]) => `${r},${c}`));
+  const questionSet = new Set((st.questionCells || []).map(([r, c]) => `${r},${c}`));
+  const wrongFlagSet = new Set((st.wrongFlags || []).map(([r, c]) => `${r},${c}`));
+  const mineSet = new Set((st.minePositions || []).map(([r, c]) => `${r},${c}`));
+  const explodedKey = st.explodedCell ? `${st.explodedCell[0]},${st.explodedCell[1]}` : null;
+  const startKey = st.startCell ? `${st.startCell[0]},${st.startCell[1]}` : null;
+  const hint = uiState.activeHint;
+  const hintKey = hint?.suggestedCell ? `${hint.suggestedCell[0]},${hint.suggestedCell[1]}` : null;
+  const isEnded = st.gameStatus === "WON" || st.gameStatus === "LOST";
+
+  const frag = document.createDocumentFragment();
+  for (let r = 0; r < h; r++) {
+    for (let c = 0; c < w; c++) {
+      const key = `${r},${c}`;
+      const cellBtn = document.createElement("button");
+      cellBtn.type = "button";
+      cellBtn.className = "ms-cell";
+      cellBtn.dataset.row = String(r);
+      cellBtn.dataset.col = String(c);
+      cellBtn.setAttribute("role", "gridcell");
+
+      if (isEnded) {
+        cellBtn.classList.add("ended");
+      }
+      if (!isEnded && key === hintKey && hint) {
+        if (hint.isProbability) cellBtn.classList.add("hint-prob");
+        else if (hint.hintType === "MINE_CELL") cellBtn.classList.add("hint-mine");
+        else cellBtn.classList.add("hint-safe");
+      }
+
+      if (key === explodedKey) {
+        cellBtn.classList.add("mine-exploded");
+        cellBtn.textContent = "💥";
+        cellBtn.setAttribute("aria-label", `Ô ${r + 1},${c + 1}: mìn đã nổ`);
+      } else if (wrongFlagSet.has(key)) {
+        cellBtn.classList.add("wrong-flag");
+        cellBtn.textContent = "🚩✕";
+        cellBtn.setAttribute("aria-label", `Ô ${r + 1},${c + 1}: cắm cờ sai`);
+      } else if (flaggedSet.has(key)) {
+        cellBtn.classList.add("flagged");
+        if (st.gameStatus === "LOST" && mineSet.has(key)) {
+          cellBtn.classList.add("true-flag");
+        }
+        cellBtn.textContent = "🚩";
+        cellBtn.setAttribute("aria-label", `Ô ${r + 1},${c + 1}: đã cắm cờ`);
+      } else if (st.gameStatus === "LOST" && mineSet.has(key)) {
+        cellBtn.classList.add("mine-shown");
+        cellBtn.textContent = "💣";
+        cellBtn.setAttribute("aria-label", `Ô ${r + 1},${c + 1}: có mìn`);
+      } else if (revealedSet.has(key)) {
+        const val = st.adjacentMineCounts?.[r]?.[c];
+        cellBtn.classList.add("revealed");
+        if (typeof val === "number" && val > 0) {
+          cellBtn.classList.add("num-cell", `n-${val}`);
+          cellBtn.textContent = String(val);
+          cellBtn.setAttribute("aria-label", `Ô ${r + 1},${c + 1}: ${val} mìn lân cận`);
+        } else {
+          cellBtn.setAttribute("aria-label", `Ô ${r + 1},${c + 1}: trống`);
+        }
+      } else if (questionSet.has(key)) {
+        cellBtn.classList.add("questioned");
+        cellBtn.textContent = "?";
+        cellBtn.setAttribute("aria-label", `Ô ${r + 1},${c + 1}: dấu hỏi`);
+      } else if (key === startKey && st.firstClick) {
+        cellBtn.classList.add("start-cell");
+        cellBtn.textContent = "S";
+        cellBtn.setAttribute("aria-label", `Ô ${r + 1},${c + 1}: điểm xuất phát an toàn`);
+      } else {
+        cellBtn.setAttribute("aria-label", `Ô ${r + 1},${c + 1}: chưa mở`);
+      }
+
+      frag.appendChild(cellBtn);
+    }
+  }
+
+  gridEl.replaceChildren(frag);
+}
+
+function renderAll() {
+  renderHudAndOverlays();
+  renderBoard();
+}
+
+function countAdjacentFlagsClient(r, c) {
+  const st = uiState.state;
+  if (!st) return 0;
+  const flaggedSet = new Set((st.flaggedCells || []).map(([fr, fc]) => `${fr},${fc}`));
+  let count = 0;
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      if (flaggedSet.has(`${r + dr},${c + dc}`)) count += 1;
+    }
+  }
+  return count;
+}
+
+async function runAction(fn) {
+  if (uiState.busy) return;
+  uiState.busy = true;
+  showFeedback("");
+  try {
+    await fn();
+  } catch (err) {
+    showFeedback(err.message);
+  } finally {
+    uiState.busy = false;
+  }
+}
+
+async function startNewGame() {
+  const difficulty = uiState.difficulty;
+  const firstClickMode = document.getElementById("first-click-mode")?.value || "SAFE_ZERO_REGION";
+  const questionMarkEnabled = Boolean(document.getElementById("toggle-question-mark")?.checked);
+  const chordingEnabled = Boolean(document.getElementById("toggle-chording")?.checked);
+  const seedRaw = document.getElementById("game-seed")?.value?.trim();
+  const seed = seedRaw ? Number.parseInt(seedRaw, 10) : null;
+
+  const body = {
+    difficulty,
+    firstClickMode,
+    questionMarkEnabled,
+    chordingEnabled,
+    seed: Number.isNaN(seed) ? null : seed,
+  };
+
+  if (difficulty === "custom") {
+    body.width = Number.parseInt(document.getElementById("custom-width")?.value || "12", 10);
+    body.height = Number.parseInt(document.getElementById("custom-height")?.value || "10", 10);
+    body.mineCount = Number.parseInt(document.getElementById("custom-mines")?.value || "18", 10);
+  }
+
+  await runAction(async () => {
+    const data = await api("/api/play/new", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    applySessionPayload(data);
+  });
+}
+
+async function handleCellPrimaryAction(r, c, { explicitChord = false } = {}) {
+  const st = uiState.state;
+  if (!st || !uiState.sessionId) return;
+  if (st.gameStatus === "WON" || st.gameStatus === "LOST" || st.gameStatus === "PAUSED") return;
+
+  const isRevealed = (st.revealedCells || []).some(([rr, cc]) => rr === r && cc === c);
+  const isFlagged = (st.flaggedCells || []).some(([fr, fc]) => fr === r && fc === c);
+
+  if (isRevealed) {
+    if (!uiState.settings.chordingEnabled) return;
+    const val = st.adjacentMineCounts?.[r]?.[c];
+    if (typeof val !== "number" || val <= 0) return;
+    if (!explicitChord && countAdjacentFlagsClient(r, c) !== val) {
+      return;
+    }
+    await runAction(async () => {
+      const data = await api(`/api/play/${uiState.sessionId}/chord`, {
+        method: "POST",
+        body: JSON.stringify({ row: r, col: c }),
+      });
+      applySessionPayload(data);
+    });
+    return;
+  }
+
+  if (uiState.activeTool === "flag") {
+    await handleCellMark(r, c, "cycle");
+    return;
+  }
+  if (uiState.activeTool === "question") {
+    const isQ = (st.questionCells || []).some(([qr, qc]) => qr === r && qc === c);
+    await handleCellMark(r, c, isQ ? "unmarked" : "question");
+    return;
+  }
+
+  if (isFlagged) {
+    showFeedback("Ô đang được cắm cờ. Bỏ cờ trước khi mở ô.", true);
+    return;
+  }
+
+  await runAction(async () => {
+    const data = await api(`/api/play/${uiState.sessionId}/reveal`, {
+      method: "POST",
+      body: JSON.stringify({ row: r, col: c }),
+    });
+    applySessionPayload(data);
+  });
+}
+
+async function handleCellMark(r, c, mode = "cycle") {
+  const st = uiState.state;
+  if (!st || !uiState.sessionId) return;
+  if (st.gameStatus === "WON" || st.gameStatus === "LOST" || st.gameStatus === "PAUSED") return;
+
+  const isRevealed = (st.revealedCells || []).some(([rr, cc]) => rr === r && cc === c);
+  if (isRevealed) return;
+
+  await runAction(async () => {
+    const data = await api(`/api/play/${uiState.sessionId}/mark`, {
+      method: "POST",
+      body: JSON.stringify({ row: r, col: c, mode }),
+    });
+    applySessionPayload(data);
+  });
+}
+
+function switchView(target) {
+  if (uiState.activeView === "solver" && target !== "solver") {
+    abortActiveSolverRequest();
+    stopReplayTimer();
+  }
+  uiState.activeView = target;
+  document.querySelectorAll(".nav-btn[data-view]").forEach((b) =>
+    b.classList.toggle("active", b.dataset.view === target)
+  );
+  document.querySelectorAll(".view").forEach((v) =>
+    v.classList.toggle("hidden", v.id !== `view-${target}`)
+  );
+  if (target === "solver") {
+    renderSolverVisualization();
+    analyzeCurrentBoard();
+  }
+}
+
+function bindEvents() {
+  // Navigation tabs
+  document.querySelectorAll(".nav-btn[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      switchView(btn.dataset.view);
+    });
+  });
+
+  // Difficulty buttons
+  document.querySelectorAll(".diff-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      uiState.difficulty = btn.dataset.diff;
+      document.querySelectorAll(".diff-btn").forEach((b) =>
+        b.classList.toggle("active", b === btn)
+      );
+      document.getElementById("custom-board-fields")?.classList.toggle(
+        "hidden",
+        uiState.difficulty !== "custom"
+      );
+      if (uiState.difficulty !== "custom") {
+        startNewGame();
+      }
+    });
+  });
+
+  // Mobile/Desktop tool selector
+  document.querySelectorAll(".tool-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!btn.disabled) setActiveTool(btn.dataset.tool);
+    });
+  });
+
+  // Settings toggles sync live to active session
+  document.getElementById("toggle-question-mark")?.addEventListener("change", async (e) => {
+    const enabled = Boolean(e.target.checked);
+    uiState.settings.questionMarkEnabled = enabled;
+    syncToolControls();
+    if (!uiState.sessionId) return;
+    await runAction(async () => {
+      const data = await api(`/api/play/${uiState.sessionId}/settings`, {
+        method: "POST",
+        body: JSON.stringify({ questionMarkEnabled: enabled }),
+      });
+      applySessionPayload(data);
+    });
+  });
+
+  document.getElementById("toggle-chording")?.addEventListener("change", async (e) => {
+    const enabled = Boolean(e.target.checked);
+    uiState.settings.chordingEnabled = enabled;
+    if (!uiState.sessionId) return;
+    await runAction(async () => {
+      const data = await api(`/api/play/${uiState.sessionId}/settings`, {
+        method: "POST",
+        body: JSON.stringify({ chordingEnabled: enabled }),
+      });
+      applySessionPayload(data);
+    });
+  });
+
+  // Action buttons
+  document.getElementById("btn-new-game")?.addEventListener("click", startNewGame);
+  document.getElementById("btn-banner-new")?.addEventListener("click", startNewGame);
+
+  const handleRestart = async () => {
+    if (!uiState.sessionId) {
+      await startNewGame();
+      return;
+    }
+    await runAction(async () => {
+      const data = await api(`/api/play/${uiState.sessionId}/restart`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      applySessionPayload(data);
+    });
+  };
+  document.getElementById("btn-restart-game")?.addEventListener("click", handleRestart);
+  document.getElementById("btn-banner-restart")?.addEventListener("click", handleRestart);
+
+  const handlePauseResume = async () => {
+    if (!uiState.sessionId || !uiState.state) return;
+    const action = uiState.state.gameStatus === "PAUSED" ? "resume" : "pause";
+    await runAction(async () => {
+      const data = await api(`/api/play/${uiState.sessionId}/${action}`, { method: "POST" });
+      applySessionPayload(data);
+    });
+  };
+  document.getElementById("btn-pause-resume")?.addEventListener("click", handlePauseResume);
+  document.getElementById("btn-overlay-resume")?.addEventListener("click", handlePauseResume);
+
+  // Delegated Grid Interactions (Desktop click, right-click, dblclick, middle-click + Touch long-press)
+  const gridEl = document.getElementById("minesweeper-grid");
+  if (gridEl) {
+    let longPressTimer = null;
+    let longPressTriggered = false;
+    let startX = 0;
+    let startY = 0;
+
+    const clearLongPress = () => {
+      if (longPressTimer !== null) {
+        window.clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    };
+
+    gridEl.addEventListener("pointerdown", (e) => {
+      const cell = e.target.closest(".ms-cell");
+      if (!cell || e.pointerType !== "touch") return;
+      longPressTriggered = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      const r = Number.parseInt(cell.dataset.row, 10);
+      const c = Number.parseInt(cell.dataset.col, 10);
+      longPressTimer = window.setTimeout(() => {
+        longPressTriggered = true;
+        handleCellMark(r, c, "cycle");
+      }, 420);
+    });
+
+    gridEl.addEventListener("pointermove", (e) => {
+      if (longPressTimer === null) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) {
+        clearLongPress();
+      }
+    });
+
+    gridEl.addEventListener("pointerup", clearLongPress);
+    gridEl.addEventListener("pointercancel", clearLongPress);
+
+    gridEl.addEventListener("click", (e) => {
+      if (longPressTriggered) {
+        longPressTriggered = false;
+        e.preventDefault();
+        return;
+      }
+      const cell = e.target.closest(".ms-cell");
+      if (!cell) return;
+      const r = Number.parseInt(cell.dataset.row, 10);
+      const c = Number.parseInt(cell.dataset.col, 10);
+      handleCellPrimaryAction(r, c);
+    });
+
+    gridEl.addEventListener("dblclick", (e) => {
+      const cell = e.target.closest(".ms-cell");
+      if (!cell) return;
+      const r = Number.parseInt(cell.dataset.row, 10);
+      const c = Number.parseInt(cell.dataset.col, 10);
+      handleCellPrimaryAction(r, c, { explicitChord: true });
+    });
+
+    gridEl.addEventListener("auxclick", (e) => {
+      if (e.button !== 1) return;
+      const cell = e.target.closest(".ms-cell");
+      if (!cell) return;
+      e.preventDefault();
+      const r = Number.parseInt(cell.dataset.row, 10);
+      const c = Number.parseInt(cell.dataset.col, 10);
+      handleCellPrimaryAction(r, c, { explicitChord: true });
+    });
+
+    gridEl.addEventListener("contextmenu", (e) => {
+      const cell = e.target.closest(".ms-cell");
+      if (!cell) return;
+      e.preventDefault();
+      const r = Number.parseInt(cell.dataset.row, 10);
+      const c = Number.parseInt(cell.dataset.col, 10);
+      handleCellMark(r, c, "cycle");
+    });
+  }
+}
+
+// ---------------- Phase 4: Creator & Board Generator ----------------
+const creatorState = {
+  width: 9,
+  height: 9,
+  targetMines: 10,
+  mines: new Set(), // "r,c"
+  startCell: [4, 4],
+  tool: "mine", // "mine" | "start"
+  lastValidation: null,
+  painting: false,
+  paintAction: "add", // "add" | "remove"
+  paintedInStroke: new Set(),
+};
+
+function showCreatorFeedback(message, isInfo = false) {
+  const box = document.getElementById("creator-feedback");
+  if (!box) return;
+  if (!message) {
+    box.classList.add("hidden");
+    box.textContent = "";
+    box.classList.remove("info");
+    return;
+  }
+  box.textContent = message;
+  box.classList.toggle("info", Boolean(isInfo));
+  box.classList.remove("hidden");
+}
+
+function getCreatorMineList() {
+  return Array.from(creatorState.mines)
+    .map((key) => key.split(",").map((x) => Number.parseInt(x, 10)))
+    .sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
+}
+
+function countCreatorAdjacentMines(r, c) {
+  let count = 0;
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      if (creatorState.mines.has(`${r + dr},${c + dc}`)) count += 1;
+    }
+  }
+  return count;
+}
+
+function renderCreatorBoard() {
+  const gridEl = document.getElementById("creator-grid");
+  const scrollFrame = document.getElementById("creator-scroll-frame");
+  const minesHud = document.getElementById("creator-hud-mines");
+  const startHud = document.getElementById("creator-hud-start");
+  if (!gridEl) return;
+
+  const w = creatorState.width;
+  const h = creatorState.height;
+  const cellSize = w >= 24 ? "28px" : w >= 16 ? "32px" : "36px";
+  gridEl.style.setProperty("--cell-size", cellSize);
+  gridEl.style.gridTemplateColumns = `repeat(${w}, var(--cell-size, 34px))`;
+  if (scrollFrame) scrollFrame.classList.toggle("wide-board", w >= 18);
+
+  if (minesHud) minesHud.textContent = `${creatorState.mines.size} / ${creatorState.targetMines}`;
+  if (startHud) {
+    startHud.textContent = creatorState.startCell
+      ? `(${creatorState.startCell[0]}, ${creatorState.startCell[1]})`
+      : "Chưa chọn";
+  }
+
+  const startKey = creatorState.startCell
+    ? `${creatorState.startCell[0]},${creatorState.startCell[1]}`
+    : null;
+  const frag = document.createDocumentFragment();
+  for (let r = 0; r < h; r++) {
+    for (let c = 0; c < w; c++) {
+      const key = `${r},${c}`;
+      const cell = document.createElement("button");
+      cell.type = "button";
+      cell.className = "ms-cell creator-cell";
+      cell.dataset.row = String(r);
+      cell.dataset.col = String(c);
+
+      if (creatorState.mines.has(key)) {
+        cell.classList.add("has-mine");
+        cell.textContent = "💣";
+      } else if (key === startKey) {
+        cell.classList.add("is-start");
+        cell.textContent = "S";
+      } else {
+        const adj = countCreatorAdjacentMines(r, c);
+        if (adj > 0) {
+          cell.classList.add("num-preview", `n-${adj}`);
+          cell.textContent = String(adj);
+        }
+      }
+      frag.appendChild(cell);
+    }
+  }
+  gridEl.replaceChildren(frag);
+}
+
+function applyCreatorDimensions() {
+  const w = Number.parseInt(document.getElementById("creator-width")?.value || "9", 10);
+  const h = Number.parseInt(document.getElementById("creator-height")?.value || "9", 10);
+  const m = Number.parseInt(document.getElementById("creator-mines")?.value || "10", 10);
+  if (!Number.isInteger(w) || w < 1 || !Number.isInteger(h) || h < 1) {
+    showCreatorFeedback("Width và Height phải là số nguyên >= 1.");
+    return;
+  }
+  if (!Number.isInteger(m) || m < 0 || m >= w * h) {
+    showCreatorFeedback("Số mìn phải trong khoảng 0 đến (Width × Height - 1).");
+    return;
+  }
+  creatorState.width = w;
+  creatorState.height = h;
+  creatorState.targetMines = m;
+  const kept = new Set();
+  creatorState.mines.forEach((key) => {
+    const [r, c] = key.split(",").map((v) => Number.parseInt(v, 10));
+    if (r >= 0 && r < h && c >= 0 && c < w) kept.add(key);
+  });
+  creatorState.mines = kept;
+  if (
+    !creatorState.startCell ||
+    creatorState.startCell[0] >= h ||
+    creatorState.startCell[1] >= w
+  ) {
+    creatorState.startCell = [Math.floor(h / 2), Math.floor(w / 2)];
+  }
+  showCreatorFeedback("");
+  renderCreatorBoard();
+}
+
+function updateCreatorValidationDisplay(res) {
+  const validBadge = document.getElementById("creator-valid-badge");
+  const logicBadge = document.getElementById("creator-hud-logic");
+  if (validBadge) {
+    validBadge.textContent = res.valid ? "Hợp lệ" : "Không hợp lệ";
+    validBadge.className = `pill ${res.valid ? "ok" : "lost"}`;
+  }
+  if (logicBadge) {
+    if (res.logicSolvable === true) {
+      logicBadge.textContent = `Đạt (${(res.techniquesDetected || []).join(", ") || "BASIC"})`;
+      logicBadge.className = "pill ok";
+    } else if (res.logicSolvable === false) {
+      logicBadge.textContent = "Chưa đạt Zero-Guess";
+      logicBadge.className = "pill warn";
+    } else {
+      logicBadge.textContent = "Chưa kiểm tra";
+      logicBadge.className = "pill";
+    }
+  }
+  if (res.errors?.length) {
+    showCreatorFeedback(res.errors.join(" "));
+  } else if (res.warnings?.length) {
+    showCreatorFeedback(res.warnings.join(" "), true);
+  } else {
+    showCreatorFeedback("Bản đồ hợp lệ!", true);
+  }
+}
+
+async function validateCreatorBoard(explicitCheckLogic = null) {
+  applyCreatorDimensions();
+  const published = Boolean(document.getElementById("creator-published")?.checked);
+  const firstClickMode = document.getElementById("creator-first-click-mode")?.value || "SAFE_ZERO_REGION";
+  const checkLogic =
+    explicitCheckLogic !== null
+      ? explicitCheckLogic
+      : Boolean(document.getElementById("creator-check-logic")?.checked);
+
+  const res = await api("/api/creator/validate", {
+    method: "POST",
+    body: JSON.stringify({
+      width: creatorState.width,
+      height: creatorState.height,
+      mineCount: creatorState.targetMines,
+      minePositions: getCreatorMineList(),
+      startCell: creatorState.startCell,
+      firstClickMode,
+      published,
+      allowFirstClickRelocation: false,
+      checkLogicSolvable: checkLogic,
+    }),
+  });
+  creatorState.lastValidation = res;
+  updateCreatorValidationDisplay(res);
+  return res;
+}
+
+async function generateCreatorBoard() {
+  applyCreatorDimensions();
+  const mode = document.getElementById("creator-gen-mode")?.value || "LOGIC_SOLVABLE";
+  const firstClickMode = document.getElementById("creator-first-click-mode")?.value || "SAFE_ZERO_REGION";
+  const seedRaw = document.getElementById("creator-seed")?.value?.trim();
+  const seed = seedRaw ? Number.parseInt(seedRaw, 10) : null;
+  const maxAttempts = Number.parseInt(document.getElementById("creator-max-attempts")?.value || "120", 10);
+  const timeoutSeconds = Number.parseFloat(document.getElementById("creator-timeout")?.value || "3.0");
+
+  showCreatorFeedback("Đang sinh bản đồ...", true);
+  try {
+    const res = await api("/api/creator/generate", {
+      method: "POST",
+      body: JSON.stringify({
+        width: creatorState.width,
+        height: creatorState.height,
+        mineCount: creatorState.targetMines,
+        mode,
+        firstClickMode,
+        seed: Number.isNaN(seed) ? null : seed,
+        startCell: creatorState.startCell,
+        maxAttempts,
+        timeoutSeconds,
+      }),
+    });
+    if (res.status !== "GENERATED") {
+      showCreatorFeedback(res.message || "Không sinh được bản đồ đạt yêu cầu.");
+      return;
+    }
+    creatorState.mines = new Set((res.minePositions || []).map(([r, c]) => `${r},${c}`));
+    creatorState.startCell = res.startCell || creatorState.startCell;
+    renderCreatorBoard();
+    const logicBadge = document.getElementById("creator-hud-logic");
+    if (logicBadge) {
+      if (res.logicSolvable === true) {
+        logicBadge.textContent = `Đạt (${(res.techniquesDetected || []).join(", ") || "BASIC"})`;
+        logicBadge.className = "pill ok";
+      } else {
+        logicBadge.textContent = "CLASSIC_RANDOM";
+        logicBadge.className = "pill";
+      }
+    }
+    showCreatorFeedback(`${res.message} (${res.elapsedMs}ms)`, true);
+  } catch (err) {
+    showCreatorFeedback(err.message);
+  }
+}
+
+async function saveCreatorMap() {
+  applyCreatorDimensions();
+  const mapId = document.getElementById("creator-map-id")?.value?.trim() || null;
+  const name = document.getElementById("creator-name")?.value?.trim() || "Custom Map";
+  const description = document.getElementById("creator-description")?.value?.trim() || "";
+  const solvabilityMode = document.getElementById("creator-gen-mode")?.value || "CLASSIC_RANDOM";
+  const firstClickMode = document.getElementById("creator-first-click-mode")?.value || "SAFE_ZERO_REGION";
+  const published = Boolean(document.getElementById("creator-published")?.checked);
+  const seedRaw = document.getElementById("creator-seed")?.value?.trim();
+  const seed = seedRaw ? Number.parseInt(seedRaw, 10) : null;
+
+  try {
+    const res = await api("/api/creator/maps", {
+      method: "POST",
+      body: JSON.stringify({
+        id: mapId,
+        name,
+        description,
+        width: creatorState.width,
+        height: creatorState.height,
+        mineCount: creatorState.targetMines,
+        seed: Number.isNaN(seed) ? null : seed,
+        minePositions: getCreatorMineList(),
+        startCell: creatorState.startCell,
+        firstClickMode,
+        solvabilityMode,
+        allowFirstClickRelocation: false,
+        published,
+      }),
+    });
+    const saved = res.map;
+    if (document.getElementById("creator-map-id")) {
+      document.getElementById("creator-map-id").value = saved.id;
+    }
+    showCreatorFeedback(`Đã lưu bản đồ '${saved.name}' (id: ${saved.id}).`, true);
+    await refreshSavedCreatorMaps();
+  } catch (err) {
+    showCreatorFeedback(err.message);
+  }
+}
+
+function loadMapIntoCreator(mapData) {
+  creatorState.width = mapData.width;
+  creatorState.height = mapData.height;
+  creatorState.targetMines = mapData.mineCount;
+  creatorState.mines = new Set((mapData.minePositions || []).map(([r, c]) => `${r},${c}`));
+  creatorState.startCell = mapData.startCell || [Math.floor(mapData.height / 2), Math.floor(mapData.width / 2)];
+
+  if (document.getElementById("creator-map-id")) document.getElementById("creator-map-id").value = mapData.id || "";
+  if (document.getElementById("creator-name")) document.getElementById("creator-name").value = mapData.name || "";
+  if (document.getElementById("creator-description")) document.getElementById("creator-description").value = mapData.description || "";
+  if (document.getElementById("creator-width")) document.getElementById("creator-width").value = String(mapData.width);
+  if (document.getElementById("creator-height")) document.getElementById("creator-height").value = String(mapData.height);
+  if (document.getElementById("creator-mines")) document.getElementById("creator-mines").value = String(mapData.mineCount);
+  if (document.getElementById("creator-published")) document.getElementById("creator-published").checked = Boolean(mapData.published);
+  if (document.getElementById("creator-first-click-mode")) {
+    document.getElementById("creator-first-click-mode").value = mapData.firstClickMode || "SAFE_ZERO_REGION";
+  }
+  renderCreatorBoard();
+  showCreatorFeedback(`Đã tải bản đồ '${mapData.name}'.`, true);
+}
+
+async function previewCreatorInPlay(playMode) {
+  applyCreatorDimensions();
+  const minePositions = getCreatorMineList();
+  if (minePositions.length !== creatorState.targetMines) {
+    showCreatorFeedback(
+      `Số mìn đang đặt (${minePositions.length}) chưa khớp Mìn mục tiêu (${creatorState.targetMines}).`
+    );
+    return;
+  }
+  const firstClickMode = document.getElementById("creator-first-click-mode")?.value || "SAFE_ZERO_REGION";
+  const questionMarkEnabled = Boolean(document.getElementById("toggle-question-mark")?.checked);
+  const chordingEnabled = Boolean(document.getElementById("toggle-chording")?.checked);
+
+  try {
+    const data = await api("/api/play/new", {
+      method: "POST",
+      body: JSON.stringify({
+        difficulty: "custom",
+        width: creatorState.width,
+        height: creatorState.height,
+        mineCount: creatorState.targetMines,
+        playMode,
+        minePositions,
+        startCell: creatorState.startCell,
+        firstClickMode,
+        allowFirstClickRelocation: playMode === "remix",
+        questionMarkEnabled,
+        chordingEnabled,
+      }),
+    });
+    applySessionPayload(data);
+    switchView("play");
+  } catch (err) {
+    showCreatorFeedback(err.message);
+  }
+}
+
+async function refreshSavedCreatorMaps() {
+  const listEl = document.getElementById("creator-saved-list");
+  if (!listEl) return;
+  try {
+    const data = await api("/api/creator/maps");
+    const maps = data.maps || [];
+    if (!maps.length) {
+      listEl.textContent = "Chưa có bản đồ nào được lưu.";
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    maps.forEach((m) => {
+      const card = document.createElement("div");
+      card.className = "saved-item";
+      const badge = m.published ? "Fixed Published" : "Draft";
+      card.innerHTML =
+        `<div><strong>${m.name}</strong> <span class="muted">(${m.width}×${m.height}, ${m.mineCount} mìn • ${badge})</span></div>`;
+      const actions = document.createElement("div");
+      actions.className = "saved-item-actions";
+
+      const btnLoad = document.createElement("button");
+      btnLoad.type = "button";
+      btnLoad.className = "btn-mini";
+      btnLoad.textContent = "Tải";
+      btnLoad.addEventListener("click", async () => {
+        const res = await api(`/api/creator/maps/${m.id}`);
+        loadMapIntoCreator(res.map);
+      });
+
+      const btnPlayFixed = document.createElement("button");
+      btnPlayFixed.type = "button";
+      btnPlayFixed.className = "btn-mini";
+      btnPlayFixed.textContent = "Chơi (Fixed)";
+      btnPlayFixed.addEventListener("click", async () => {
+        const res = await api(`/api/creator/maps/${m.id}`);
+        loadMapIntoCreator(res.map);
+        await previewCreatorInPlay("fixed");
+      });
+
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "btn-mini danger";
+      btnDel.textContent = "Xóa";
+      btnDel.addEventListener("click", async () => {
+        await api(`/api/creator/maps/${m.id}`, { method: "DELETE" });
+        await refreshSavedCreatorMaps();
+      });
+
+      actions.append(btnLoad, btnPlayFixed, btnDel);
+      card.appendChild(actions);
+      frag.appendChild(card);
+    });
+    listEl.replaceChildren(frag);
+  } catch (err) {
+    listEl.textContent = `Lỗi tải danh sách: ${err.message}`;
+  }
+}
+
+function bindCreatorEvents() {
+  document.querySelectorAll("[data-creator-tool]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      creatorState.tool = btn.dataset.creatorTool;
+      document.querySelectorAll("[data-creator-tool]").forEach((b) =>
+        b.classList.toggle("active", b === btn)
+      );
+    });
+  });
+
+  document.getElementById("btn-creator-resize")?.addEventListener("click", applyCreatorDimensions);
+  document.getElementById("btn-creator-generate")?.addEventListener("click", generateCreatorBoard);
+  document.getElementById("btn-creator-validate")?.addEventListener("click", () => validateCreatorBoard());
+  document.getElementById("btn-creator-save")?.addEventListener("click", saveCreatorMap);
+  document.getElementById("btn-creator-refresh")?.addEventListener("click", refreshSavedCreatorMaps);
+  document.getElementById("btn-creator-preview-fixed")?.addEventListener("click", () => previewCreatorInPlay("fixed"));
+  document.getElementById("btn-creator-preview-remix")?.addEventListener("click", () => previewCreatorInPlay("remix"));
+  document.getElementById("btn-creator-clear")?.addEventListener("click", () => {
+    creatorState.mines.clear();
+    showCreatorFeedback("");
+    renderCreatorBoard();
+  });
+
+  const cGrid = document.getElementById("creator-grid");
+  if (cGrid) {
+    const paintCell = (cellEl) => {
+      if (!cellEl) return;
+      const r = Number.parseInt(cellEl.dataset.row, 10);
+      const c = Number.parseInt(cellEl.dataset.col, 10);
+      const key = `${r},${c}`;
+      if (creatorState.paintedInStroke.has(key)) return;
+      creatorState.paintedInStroke.add(key);
+
+      if (creatorState.tool === "start") {
+        if (creatorState.mines.has(key)) {
+          showCreatorFeedback("Không thể đặt Start Cell lên ô đang có mìn.");
+          return;
+        }
+        creatorState.startCell = [r, c];
+        renderCreatorBoard();
+        return;
+      }
+
+      if (creatorState.startCell && creatorState.startCell[0] === r && creatorState.startCell[1] === c) {
+        showCreatorFeedback("Không đặt mìn đè lên Start Cell hiện tại.");
+        return;
+      }
+      if (creatorState.paintAction === "add") creatorState.mines.add(key);
+      else creatorState.mines.delete(key);
+      renderCreatorBoard();
+    };
+
+    cGrid.addEventListener("pointerdown", (e) => {
+      const cellEl = e.target.closest(".creator-cell");
+      if (!cellEl || e.button === 2) return;
+      const r = Number.parseInt(cellEl.dataset.row, 10);
+      const c = Number.parseInt(cellEl.dataset.col, 10);
+      const key = `${r},${c}`;
+      creatorState.painting = true;
+      creatorState.paintedInStroke = new Set();
+      creatorState.paintAction = creatorState.mines.has(key) ? "remove" : "add";
+      paintCell(cellEl);
+    });
+
+    cGrid.addEventListener("pointerover", (e) => {
+      if (!creatorState.painting || creatorState.tool !== "mine") return;
+      const cellEl = e.target.closest(".creator-cell");
+      paintCell(cellEl);
+    });
+
+    window.addEventListener("pointerup", () => {
+      creatorState.painting = false;
+      creatorState.paintedInStroke.clear();
+    });
+  }
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  const baseEl = document.getElementById("ms-app-base");
+  if (baseEl) {
+    baseEl.textContent = APP_BASE === "" ? "(standalone)" : APP_BASE;
+  }
+
+  if (APP_BASE !== "") {
+    document.getElementById("hub-back-link")?.classList.remove("hidden");
+  }
+
+  const badge = document.getElementById("ms-health-badge");
+  try {
+    await api("/api/health");
+    if (badge) {
+      badge.textContent = "API Sẵn sàng";
+      badge.classList.add("ok");
+    }
+  } catch {
+    if (badge) badge.textContent = "Lỗi kết nối API";
+  }
+
+  bindEvents();
+  bindCreatorEvents();
+  bindPhase7Events();
+  renderCreatorBoard();
+  await refreshSavedCreatorMaps();
+  await startNewGame();
+});
+
+// ---------------- Phase 7: Hint UI, Solver UI, Probability Visualization, Solution Player & AbortController ----------------
+
+function renderHintCard() {
+  const card = document.getElementById("play-hint-card");
+  if (!card) return;
+  const h = uiState.activeHint;
+  if (!h) {
+    card.classList.add("hidden");
+    return;
+  }
+  const typeEl = document.getElementById("hint-type-badge");
+  const techEl = document.getElementById("hint-technique-badge");
+  const expEl = document.getElementById("hint-explanation");
+  const penEl = document.getElementById("hint-penalty-note");
+
+  if (typeEl) {
+    typeEl.textContent = h.hintType;
+    typeEl.className = "pill";
+    if (h.isDeduction) typeEl.classList.add("ok");
+    else if (h.isProbability) typeEl.classList.add("warn");
+  }
+  if (techEl) techEl.textContent = h.technique || "";
+  if (expEl) expEl.textContent = h.explanation || "";
+  if (penEl) {
+    if (h.penaltyApplied) {
+      penEl.textContent = `Đã tính HintPenalty: -${h.penaltyAmount} điểm (tổng -${uiState.state?.hintPenalty ?? 0}). Không tự động mở/cắm cờ.`;
+    } else if (h.duplicateHint) {
+      penEl.textContent = "Gợi ý trùng trên cùng trạng thái bảng: không tính phí lặp.";
+    } else {
+      penEl.textContent = "Không tính điểm phạt Hint.";
+    }
+  }
+  card.classList.remove("hidden");
+}
+
+async function requestPlayHint() {
+  if (!uiState.sessionId || !uiState.state) return;
+  const allowProb = Boolean(document.getElementById("toggle-hint-probability")?.checked);
+  const trustFlags = Boolean(document.getElementById("toggle-hint-trust-flags")?.checked);
+  await runAction(async () => {
+    const data = await api(`/api/play/${uiState.sessionId}/hint`, {
+      method: "POST",
+      body: JSON.stringify({
+        trustPlayerFlags: trustFlags,
+        allowProbability: allowProb,
+      }),
+    });
+    uiState.activeHint = data.hint;
+    applySessionPayload(data, { preserveHint: true });
+  });
+}
+
+function stopReplayTimer() {
+  if (uiState.replay.timerId !== null) {
+    window.clearInterval(uiState.replay.timerId);
+    uiState.replay.timerId = null;
+  }
+  uiState.replay.playing = false;
+  const btn = document.getElementById("btn-replay-play");
+  if (btn) btn.textContent = "▶ Phát";
+}
+
+function abortActiveSolverRequest() {
+  if (uiState.solverAbortController) {
+    try {
+      uiState.solverAbortController.abort("Aborted by newer state or view switch");
+    } catch {
+      // Ignore abort errors
+    }
+    uiState.solverAbortController = null;
+  }
+  const pill = document.getElementById("solver-loading-pill");
+  if (pill) {
+    pill.textContent = "Sẵn sàng";
+    pill.className = "pill";
+  }
+}
+
+function invalidateSolverState() {
+  abortActiveSolverRequest();
+  stopReplayTimer();
+  uiState.solverResult = null;
+  uiState.replay.stepIndex = 0;
+  if (uiState.activeView === "solver") {
+    renderSolverVisualization();
+  }
+}
+
+async function analyzeCurrentBoard() {
+  if (!uiState.sessionId || !uiState.state) return;
+  abortActiveSolverRequest();
+  stopReplayTimer();
+
+  const controller = new AbortController();
+  uiState.solverAbortController = controller;
+  uiState.solverRequestSeq += 1;
+  const mySeq = uiState.solverRequestSeq;
+  const myEpoch = uiState.boardEpoch;
+
+  const trustFlags = Boolean(document.getElementById("solver-trust-flags")?.checked);
+  const allowEstimation = Boolean(document.getElementById("solver-allow-estimation")?.checked);
+  const maxStates = Number.parseInt(document.getElementById("solver-max-states")?.value || "25000", 10);
+  const timeoutSeconds = Number.parseFloat(document.getElementById("solver-timeout")?.value || "1.5");
+  const maxCompVars = Number.parseInt(document.getElementById("solver-max-comp-vars")?.value || "28", 10);
+
+  document.getElementById("solver-trust-warning")?.classList.toggle("hidden", !trustFlags);
+
+  const pill = document.getElementById("solver-loading-pill");
+  if (pill) {
+    pill.textContent = "Đang phân tích...";
+    pill.className = "pill warn";
+  }
+
+  try {
+    const res = await api("/api/solver/analyze", {
+      method: "POST",
+      signal: controller.signal,
+      body: JSON.stringify({
+        sessionId: uiState.sessionId,
+        trustPlayerFlags: trustFlags,
+        allowEstimation,
+        maxStates,
+        timeoutSeconds,
+        maxComponentVars: maxCompVars,
+        includeProbabilities: true,
+      }),
+    });
+
+    // Guard against stale / out-of-order responses
+    if (mySeq !== uiState.solverRequestSeq || myEpoch !== uiState.boardEpoch || uiState.activeView !== "solver") {
+      return;
+    }
+
+    uiState.solverResult = res;
+    uiState.replay.stepIndex = 0;
+    if (pill) {
+      pill.textContent = "Hoàn tất";
+      pill.className = "pill ok";
+    }
+    renderSolverVisualization();
+  } catch (err) {
+    if (err.name === "AbortError") {
+      return;
+    }
+    if (mySeq !== uiState.solverRequestSeq) return;
+    if (pill) {
+      pill.textContent = "Lỗi phân tích";
+      pill.className = "pill lost";
+    }
+    const unavail = document.getElementById("solver-unavailable-banner");
+    if (unavail) {
+      unavail.textContent = err.message;
+      unavail.classList.remove("hidden");
+    }
+  } finally {
+    if (uiState.solverAbortController === controller) {
+      uiState.solverAbortController = null;
+    }
+  }
+}
+
+function renderReplayPanel() {
+  const res = uiState.solverResult;
+  const steps = res?.steps || [];
+  const total = steps.length;
+  const idx = Math.max(0, Math.min(uiState.replay.stepIndex, total));
+  uiState.replay.stepIndex = idx;
+
+  const counterEl = document.getElementById("replay-step-counter");
+  const techEl = document.getElementById("replay-step-technique");
+  const natEl = document.getElementById("replay-step-nature");
+  const expEl = document.getElementById("replay-step-explanation");
+  const refsEl = document.getElementById("replay-step-refs");
+  const listEl = document.getElementById("replay-step-list");
+
+  if (counterEl) counterEl.textContent = `Bước ${idx} / ${total}`;
+
+  if (idx === 0 || total === 0) {
+    if (techEl) techEl.textContent = "TRẠNG THÁI BAN ĐẦU";
+    if (natEl) {
+      natEl.textContent = total > 0 ? "Sẵn sàng phát" : "Không có bước suy luận";
+      natEl.className = "pill";
+    }
+    if (expEl) {
+      expEl.textContent =
+        total > 0
+          ? "Bấm 'Tiếp' hoặc 'Phát' để xem từng bước suy luận trên trạng thái bàn hiện tại."
+          : res?.message || "Chưa có bước giải từ Solver cho trạng thái này.";
+    }
+    if (refsEl) refsEl.textContent = "";
+  } else {
+    const step = steps[idx - 1];
+    if (techEl) techEl.textContent = step.technique;
+    if (natEl) {
+      if (step.isContradiction) {
+        natEl.textContent = "Mâu thuẫn (CONTRADICTION)";
+        natEl.className = "pill lost";
+      } else if (step.isProbability) {
+        natEl.textContent = "Xác suất (Không chắc chắn)";
+        natEl.className = "pill warn";
+      } else if (step.isGuess) {
+        natEl.textContent = "Phỏng đoán";
+        natEl.className = "pill warn";
+      } else {
+        natEl.textContent = "Suy luận logic chắc chắn";
+        natEl.className = "pill ok";
+      }
+    }
+    if (expEl) expEl.textContent = step.explanation || "";
+    if (refsEl) {
+      const refCells = (step.constraintReferences || [])
+        .filter((r) => r.cell)
+        .map((r) => `(${r.cell[0]},${r.cell[1]})=${r.number}`);
+      refsEl.textContent = refCells.length ? `Ràng buộc tham chiếu: ${refCells.join(", ")}` : "";
+    }
+  }
+
+  if (listEl) {
+    const frag = document.createDocumentFragment();
+    steps.forEach((s, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `btn-mini${idx === i + 1 ? " active" : ""}`;
+      if (idx === i + 1) {
+        b.style.borderColor = "var(--primary)";
+        b.style.color = "var(--primary)";
+      }
+      b.textContent = `#${s.stepNumber} ${s.technique}`;
+      b.addEventListener("click", () => {
+        stopReplayTimer();
+        uiState.replay.stepIndex = i + 1;
+        renderSolverVisualization();
+      });
+      frag.appendChild(b);
+    });
+    listEl.replaceChildren(frag);
+  }
+}
+
+function renderSolverVisualization() {
+  const st = uiState.state;
+  const res = uiState.solverResult;
+  if (!st) return;
+
+  const statusEl = document.getElementById("solver-hud-status");
+  const probEl = document.getElementById("solver-hud-prob-status");
+  const solsEl = document.getElementById("solver-hud-solutions");
+  const statesEl = document.getElementById("solver-hud-states");
+  const timeEl = document.getElementById("solver-hud-time");
+  const summaryEl = document.getElementById("solver-summary-text");
+  const techsEl = document.getElementById("solver-techniques");
+  const estBanner = document.getElementById("solver-estimated-banner");
+  const unavailBanner = document.getElementById("solver-unavailable-banner");
+  const nfInfoEl = document.getElementById("solver-nonfrontier-info");
+
+  if (statusEl) {
+    statusEl.textContent = res ? res.status : "—";
+    statusEl.className = "pill";
+    if (res?.status === "CONTRADICTION") statusEl.classList.add("lost");
+    else if (res?.status === "SAFE_CELLS_FOUND" || res?.status === "SOLVED") statusEl.classList.add("ok");
+    else if (res?.status === "SEARCH_LIMIT_REACHED") statusEl.classList.add("warn");
+  }
+
+  const pStatus = res?.probabilityStatus || "—";
+  if (probEl) {
+    probEl.textContent = pStatus;
+    probEl.className = "pill";
+    if (pStatus === "EXACT") probEl.classList.add("ok");
+    else if (pStatus === "ESTIMATED") probEl.classList.add("warn");
+    else if (pStatus === "UNAVAILABLE") probEl.classList.add("lost");
+  }
+
+  if (solsEl) solsEl.textContent = res?.totalSolutions != null ? String(res.totalSolutions) : "—";
+  if (statesEl) statesEl.textContent = res ? String(res.statesExplored ?? 0) : "0";
+  if (timeEl) timeEl.textContent = res ? `${res.elapsedMs ?? 0}ms` : "0ms";
+  if (summaryEl && res) summaryEl.textContent = res.message || "";
+
+  if (techsEl) {
+    const frag = document.createDocumentFragment();
+    (res?.techniquesUsed || []).forEach((t) => {
+      const span = document.createElement("span");
+      span.className = "pill";
+      span.textContent = t;
+      frag.appendChild(span);
+    });
+    techsEl.replaceChildren(frag);
+  }
+
+  if (estBanner) {
+    const showEst = Boolean(res && (pStatus === "ESTIMATED" || res.trustPlayerFlags));
+    estBanner.textContent = (res?.warnings || []).join(" ");
+    estBanner.classList.toggle("hidden", !showEst || !(res?.warnings || []).length);
+  }
+  if (unavailBanner) {
+    const showUnavail = Boolean(res && pStatus === "UNAVAILABLE");
+    unavailBanner.textContent = showUnavail
+      ? `Không hiển thị xác suất giả định (${pStatus}): ${res.message || ""}`
+      : "";
+    unavailBanner.classList.toggle("hidden", !showUnavail);
+  }
+  if (nfInfoEl) {
+    const nf = res?.nonFrontierProbability;
+    if (nf && nf.cellCount > 0 && nf.mineProbability != null) {
+      const prefix = nf.isExact ? "" : "~";
+      nfInfoEl.textContent = `Non-frontier (${nf.cellCount} ô): ${prefix}${(nf.mineProbability * 100).toFixed(1)}% mìn (${nf.isExact ? "EXACT" : "ESTIMATED"})`;
+    } else {
+      nfInfoEl.textContent = "";
+    }
+  }
+
+  renderReplayPanel();
+
+  // Render Solver & Probability Grid (non-mutating)
+  const gridEl = document.getElementById("solver-board-grid");
+  const scrollFrame = document.getElementById("solver-scroll-frame");
+  if (!gridEl) return;
+
+  const w = st.boardWidth;
+  const h = st.boardHeight;
+  const cellSize = w >= 24 ? "28px" : w >= 16 ? "32px" : "36px";
+  gridEl.style.setProperty("--cell-size", cellSize);
+  gridEl.style.gridTemplateColumns = `repeat(${w}, var(--cell-size, 34px))`;
+  if (scrollFrame) scrollFrame.classList.toggle("wide-board", w >= 18);
+
+  const revealedSet = new Set((st.revealedCells || []).map(([r, c]) => `${r},${c}`));
+  const flaggedSet = new Set((st.flaggedCells || []).map(([r, c]) => `${r},${c}`));
+  const safeDeducedSet = new Set((res?.safeCells || []).map(([r, c]) => `${r},${c}`));
+  const mineDeducedSet = new Set((res?.mineCells || []).map(([r, c]) => `${r},${c}`));
+  const cellProbs = res?.cellProbabilities || {};
+
+  // Replay highlights when inspecting Step Trace
+  const steps = res?.steps || [];
+  const activeStep = uiState.replay.stepIndex > 0 ? steps[uiState.replay.stepIndex - 1] : null;
+  const stepKnownSafe = new Set((activeStep?.boardStateAfterStep?.knownSafeCells || []).map(([r, c]) => `${r},${c}`));
+  const stepKnownMine = new Set((activeStep?.boardStateAfterStep?.knownMineCells || []).map(([r, c]) => `${r},${c}`));
+  const stepAffected = new Set((activeStep?.affectedCells || []).map(([r, c]) => `${r},${c}`));
+  const stepRefs = new Set(
+    (activeStep?.constraintReferences || [])
+      .filter((rf) => rf.cell)
+      .map((rf) => `${rf.cell[0]},${rf.cell[1]}`)
+  );
+
+  const frag = document.createDocumentFragment();
+  for (let r = 0; r < h; r++) {
+    for (let c = 0; c < w; c++) {
+      const key = `${r},${c}`;
+      const cell = document.createElement("div");
+      cell.className = "ms-cell";
+      cell.dataset.row = String(r);
+      cell.dataset.col = String(c);
+
+      if (stepAffected.has(key)) cell.classList.add("replay-affected");
+      else if (stepRefs.has(key)) cell.classList.add("replay-ref");
+
+      if (revealedSet.has(key)) {
+        const val = st.adjacentMineCounts?.[r]?.[c];
+        cell.classList.add("revealed");
+        if (typeof val === "number" && val > 0) {
+          cell.classList.add(`n-${val}`);
+          cell.textContent = String(val);
+        }
+      } else if (
+        (activeStep && stepKnownSafe.has(key)) ||
+        (!activeStep && safeDeducedSet.has(key))
+      ) {
+        cell.classList.add("solver-safe");
+        cell.textContent = "✓";
+      } else if (
+        (activeStep && stepKnownMine.has(key)) ||
+        (!activeStep && mineDeducedSet.has(key))
+      ) {
+        cell.classList.add("solver-mine");
+        cell.textContent = "💣";
+      } else if (res && (pStatus === "EXACT" || pStatus === "ESTIMATED") && cellProbs[key]) {
+        const pInfo = cellProbs[key];
+        const pVal = Number(pInfo.mineProbability);
+        const pct = Math.round(pVal * 100);
+        const prefix = pInfo.isExact ? "" : "~";
+        if (pVal <= 0.2) cell.classList.add("prob-low");
+        else if (pVal <= 0.5) cell.classList.add("prob-mid");
+        else cell.classList.add("prob-high");
+        cell.textContent = `${prefix}${pct}%`;
+        cell.title = pInfo.reason || "";
+      } else if (flaggedSet.has(key)) {
+        cell.classList.add("flagged");
+        cell.textContent = "🚩";
+      }
+
+      frag.appendChild(cell);
+    }
+  }
+  gridEl.replaceChildren(frag);
+}
+
+function stepReplayNext() {
+  const steps = uiState.solverResult?.steps || [];
+  if (uiState.replay.stepIndex < steps.length) {
+    uiState.replay.stepIndex += 1;
+    renderSolverVisualization();
+  } else {
+    stopReplayTimer();
+  }
+}
+
+function bindPhase7Events() {
+  document.getElementById("btn-request-hint")?.addEventListener("click", requestPlayHint);
+  document.getElementById("btn-open-solver-tab")?.addEventListener("click", () => switchView("solver"));
+  document.getElementById("btn-solver-back-play")?.addEventListener("click", () => switchView("play"));
+  document.getElementById("btn-solver-analyze")?.addEventListener("click", analyzeCurrentBoard);
+
+  document.getElementById("solver-trust-flags")?.addEventListener("change", (e) => {
+    document.getElementById("solver-trust-warning")?.classList.toggle("hidden", !e.target.checked);
+    analyzeCurrentBoard();
+  });
+
+  document.getElementById("btn-replay-restart")?.addEventListener("click", () => {
+    stopReplayTimer();
+    uiState.replay.stepIndex = 0;
+    renderSolverVisualization();
+  });
+
+  document.getElementById("btn-replay-prev")?.addEventListener("click", () => {
+    stopReplayTimer();
+    if (uiState.replay.stepIndex > 0) {
+      uiState.replay.stepIndex -= 1;
+      renderSolverVisualization();
+    }
+  });
+
+  document.getElementById("btn-replay-next")?.addEventListener("click", () => {
+    stopReplayTimer();
+    stepReplayNext();
+  });
+
+  document.getElementById("btn-replay-play")?.addEventListener("click", () => {
+    const steps = uiState.solverResult?.steps || [];
+    if (!steps.length) return;
+    if (uiState.replay.playing) {
+      stopReplayTimer();
+      return;
+    }
+    if (uiState.replay.stepIndex >= steps.length) {
+      uiState.replay.stepIndex = 0;
+    }
+    const speedMs = Number.parseInt(document.getElementById("replay-speed")?.value || "900", 10);
+    uiState.replay.playing = true;
+    const btn = document.getElementById("btn-replay-play");
+    if (btn) btn.textContent = "⏸ Tạm dừng";
+    uiState.replay.timerId = window.setInterval(stepReplayNext, speedMs);
+  });
+
+  document.getElementById("replay-speed")?.addEventListener("change", () => {
+    if (!uiState.replay.playing) return;
+    stopReplayTimer();
+    document.getElementById("btn-replay-play")?.click();
+  });
+}

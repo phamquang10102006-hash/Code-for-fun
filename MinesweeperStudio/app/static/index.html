@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Minesweeper Studio</title>
+  <link rel="stylesheet" href="static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">MS</span>
+      <div>
+        <h1>Minesweeper Studio</h1>
+        <p class="subtitle">Classic Rules • Constraint Solver • Probability &amp; Hint • Phase 7</p>
+      </div>
+    </div>
+    <nav class="topnav" aria-label="Điều hướng Minesweeper">
+      <a id="hub-back-link" class="nav-btn hidden" href="/" style="text-decoration:none;">← Trang Game</a>
+      <button class="nav-btn active" data-view="play">Chơi (Play)</button>
+      <button class="nav-btn" data-view="creator">Tạo màn (Creator)</button>
+      <button class="nav-btn" data-view="solver">Solver &amp; Probability</button>
+      <button class="nav-btn" data-view="guide">Hướng dẫn</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section id="view-play" class="view active">
+      <div class="play-layout">
+        <!-- Left Sidebar: New Game, Difficulty, Custom Board, Settings -->
+        <aside class="panel control-sidebar" aria-label="Cấu hình ván chơi">
+          <div class="panel-header compact">
+            <h2>Thiết lập ván</h2>
+            <span class="pill" id="ms-health-badge">Đang kiểm tra...</span>
+          </div>
+
+          <div class="control-group">
+            <label class="field-label" for="difficulty-select">Độ khó</label>
+            <div class="difficulty-pills" role="group" aria-label="Chọn độ khó">
+              <button type="button" class="diff-btn active" data-diff="beginner">Beginner<small>9×9 • 10</small></button>
+              <button type="button" class="diff-btn" data-diff="intermediate">Intermediate<small>16×16 • 40</small></button>
+              <button type="button" class="diff-btn" data-diff="expert">Expert<small>30×16 • 99</small></button>
+              <button type="button" class="diff-btn" data-diff="custom">Custom<small>Tùy chỉnh</small></button>
+            </div>
+          </div>
+
+          <div id="custom-board-fields" class="control-group custom-grid hidden">
+            <div>
+              <label class="field-label" for="custom-width">Rộng (W)</label>
+              <input id="custom-width" type="number" min="1" max="60" value="12" />
+            </div>
+            <div>
+              <label class="field-label" for="custom-height">Cao (H)</label>
+              <input id="custom-height" type="number" min="1" max="50" value="10" />
+            </div>
+            <div>
+              <label class="field-label" for="custom-mines">Số mìn</label>
+              <input id="custom-mines" type="number" min="0" max="2999" value="18" />
+            </div>
+          </div>
+
+          <div class="control-group two-col">
+            <div>
+              <label class="field-label" for="first-click-mode">Click đầu</label>
+              <select id="first-click-mode">
+                <option value="SAFE_ZERO_REGION" selected>SAFE_ZERO_REGION (Mở vùng 0)</option>
+                <option value="SAFE_CELL">SAFE_CELL (1 ô an toàn)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="game-seed">Seed (tùy chọn)</label>
+              <input id="game-seed" type="number" placeholder="Ngẫu nhiên" />
+            </div>
+          </div>
+
+          <div class="control-group settings-box">
+            <label class="toggle-row">
+              <input id="toggle-question-mark" type="checkbox" />
+              <span>Chế độ dấu hỏi (<code>?</code>) <small class="muted">— không trừ bộ đếm mìn</small></span>
+            </label>
+            <label class="toggle-row">
+              <input id="toggle-chording" type="checkbox" checked />
+              <span>Bật Chording <small class="muted">— bấm vào ô số đã đủ cờ</small></span>
+            </label>
+          </div>
+
+          <div class="action-buttons">
+            <button id="btn-new-game" type="button" class="btn primary">Ván mới</button>
+            <button id="btn-restart-game" type="button" class="btn secondary">Chơi lại</button>
+            <button id="btn-pause-resume" type="button" class="btn ghost">Tạm dừng</button>
+          </div>
+
+          <div class="control-group settings-box" style="margin-top:12px;">
+            <div class="saved-maps-header" style="margin-bottom:4px;">
+              <strong>Trợ giúp (Hint — Không Auto Apply)</strong>
+              <span class="pill" id="hud-hints">0 (-0)</span>
+            </div>
+            <label class="toggle-row">
+              <input id="toggle-hint-probability" type="checkbox" checked />
+              <span>Cho phép gợi ý xác suất khi hết nước logic</span>
+            </label>
+            <label class="toggle-row">
+              <input id="toggle-hint-trust-flags" type="checkbox" />
+              <span>Tin cờ người chơi khi gợi ý (<code>trustPlayerFlags</code>)</span>
+            </label>
+            <div class="action-buttons two-rows" style="margin-top:4px;">
+              <button id="btn-request-hint" type="button" class="btn secondary">💡 Gợi ý (-5)</button>
+              <button id="btn-open-solver-tab" type="button" class="btn ghost">🔍 Solver &amp; Xác suất</button>
+            </div>
+            <div id="play-hint-card" class="hint-card hidden" role="status" aria-live="polite">
+              <div class="hint-card-top">
+                <span class="pill" id="hint-type-badge">HINT</span>
+                <span class="muted small-note" id="hint-technique-badge"></span>
+              </div>
+              <p id="hint-explanation" class="hint-explanation"></p>
+              <p id="hint-penalty-note" class="muted small-note"></p>
+            </div>
+          </div>
+
+          <div id="play-feedback" class="feedback hidden" role="status" aria-live="polite"></div>
+        </aside>
+
+        <!-- Main Board Area -->
+        <section class="panel board-stage" aria-label="Bàn chơi Minesweeper">
+          <!-- HUD -->
+          <div class="hud-bar">
+            <div class="hud-stat">
+              <span class="hud-label">Mìn còn lại</span>
+              <strong id="hud-mines" class="hud-value accent">010</strong>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Thời gian</span>
+              <strong id="hud-timer" class="hud-value">00:00</strong>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Lần mở</span>
+              <strong id="hud-reveals" class="hud-value">0</strong>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Cờ đã cắm</span>
+              <strong id="hud-flags" class="hud-value">0</strong>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Trạng thái</span>
+              <span id="hud-status" class="pill">READY</span>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Chế độ bảng</span>
+              <span id="hud-play-mode" class="pill">Random</span>
+            </div>
+          </div>
+
+          <!-- Touch / Mode Toolbar -->
+          <div class="tool-bar" role="toolbar" aria-label="Công cụ thao tác trên ô">
+            <span class="tool-caption muted">Công cụ chạm / click:</span>
+            <button type="button" class="tool-btn active" data-tool="reveal" id="tool-reveal">
+              Mở ô (Reveal)
+            </button>
+            <button type="button" class="tool-btn" data-tool="flag" id="tool-flag">
+              Cắm cờ (Flag)
+            </button>
+            <button type="button" class="tool-btn hidden" data-tool="question" id="tool-question" disabled>
+              Dấu hỏi (?)
+            </button>
+            <span class="tool-hint muted">Desktop: Chuột trái mở • Chuột phải đánh dấu</span>
+          </div>
+
+          <!-- Result Banner (WON / LOST) -->
+          <div id="result-banner" class="result-banner hidden" role="status">
+            <div class="result-copy">
+              <strong id="result-title"></strong>
+              <p id="result-detail" class="muted"></p>
+            </div>
+            <div class="result-actions">
+              <button type="button" class="btn secondary" id="btn-banner-restart">Chơi lại</button>
+              <button type="button" class="btn primary" id="btn-banner-new">Ván mới</button>
+            </div>
+          </div>
+
+          <!-- Responsive Board Container with Pause Overlay -->
+          <div class="board-wrapper">
+            <div id="board-scroll-frame" class="board-scroll-frame">
+              <div id="minesweeper-grid" class="ms-grid" role="grid" aria-label="Lưới Minesweeper"></div>
+            </div>
+            <div id="pause-overlay" class="pause-overlay hidden">
+              <div class="pause-card">
+                <h3>Ván chơi đang tạm dừng</h3>
+                <p class="muted">Nội dung bảng được ẩn trong lúc tạm dừng.</p>
+                <button id="btn-overlay-resume" type="button" class="btn primary">Tiếp tục chơi</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="view-creator" class="view hidden" aria-label="Minesweeper Creator">
+      <div class="play-layout">
+        <aside class="panel control-sidebar" aria-label="Công cụ tạo bản đồ">
+          <div class="panel-header compact">
+            <h2>Minesweeper Creator</h2>
+            <span class="pill" id="creator-valid-badge">Sẵn sàng</span>
+          </div>
+
+          <div class="control-group two-col">
+            <div>
+              <label class="field-label" for="creator-name">Tên bản đồ</label>
+              <input id="creator-name" type="text" placeholder="Ví dụ: Classic 9x9 Puzzle" value="Custom Map" />
+            </div>
+            <div>
+              <label class="field-label" for="creator-map-id">ID (tùy chọn)</label>
+              <input id="creator-map-id" type="text" placeholder="Tự động tạo" />
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label class="field-label" for="creator-description">Mô tả</label>
+            <input id="creator-description" type="text" placeholder="Ghi chú màn chơi..." />
+          </div>
+
+          <div class="control-group custom-grid">
+            <div>
+              <label class="field-label" for="creator-width">Rộng (W)</label>
+              <input id="creator-width" type="number" min="1" max="60" value="9" />
+            </div>
+            <div>
+              <label class="field-label" for="creator-height">Cao (H)</label>
+              <input id="creator-height" type="number" min="1" max="50" value="9" />
+            </div>
+            <div>
+              <label class="field-label" for="creator-mines">Mìn mục tiêu</label>
+              <input id="creator-mines" type="number" min="0" max="2999" value="10" />
+            </div>
+          </div>
+
+          <div class="control-group two-col">
+            <div>
+              <label class="field-label" for="creator-gen-mode">Chế độ sinh</label>
+              <select id="creator-gen-mode">
+                <option value="LOGIC_SOLVABLE" selected>LOGIC_SOLVABLE (Không đoán)</option>
+                <option value="CLASSIC_RANDOM">CLASSIC_RANDOM</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="creator-first-click-mode">Click đầu</label>
+              <select id="creator-first-click-mode">
+                <option value="SAFE_ZERO_REGION" selected>SAFE_ZERO_REGION</option>
+                <option value="SAFE_CELL">SAFE_CELL</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="control-group custom-grid">
+            <div>
+              <label class="field-label" for="creator-seed">Seed</label>
+              <input id="creator-seed" type="number" placeholder="Ngẫu nhiên" />
+            </div>
+            <div>
+              <label class="field-label" for="creator-max-attempts">Số lần thử</label>
+              <input id="creator-max-attempts" type="number" min="1" max="2000" value="120" />
+            </div>
+            <div>
+              <label class="field-label" for="creator-timeout">Timeout (s)</label>
+              <input id="creator-timeout" type="number" min="0.5" max="15" step="0.5" value="3.0" />
+            </div>
+          </div>
+
+          <div class="control-group settings-box">
+            <label class="toggle-row">
+              <input id="creator-published" type="checkbox" />
+              <span>Xuất bản cố định (<code>Fixed Published</code>) <small class="muted">— yêu cầu startCell hợp lệ</small></span>
+            </label>
+            <label class="toggle-row">
+              <input id="creator-check-logic" type="checkbox" checked />
+              <span>Kiểm tra giải thuần suy luận (<code>Zero-Guess</code>)</span>
+            </label>
+          </div>
+
+          <div class="action-buttons two-rows">
+            <button id="btn-creator-resize" type="button" class="btn ghost">Đặt kích thước</button>
+            <button id="btn-creator-generate" type="button" class="btn primary">Sinh bản đồ</button>
+            <button id="btn-creator-clear" type="button" class="btn ghost">Xóa hết mìn</button>
+            <button id="btn-creator-validate" type="button" class="btn secondary">Kiểm tra</button>
+            <button id="btn-creator-save" type="button" class="btn primary">Lưu bản đồ</button>
+            <button id="btn-creator-preview-fixed" type="button" class="btn secondary">Chơi thử (Fixed)</button>
+            <button id="btn-creator-preview-remix" type="button" class="btn ghost">Chơi thử (Remix)</button>
+          </div>
+
+          <div id="creator-feedback" class="feedback hidden" role="status" aria-live="polite"></div>
+
+          <div class="saved-maps-block">
+            <div class="saved-maps-header">
+              <strong>Bản đồ đã lưu</strong>
+              <button id="btn-creator-refresh" type="button" class="btn-mini">Tải lại</button>
+            </div>
+            <div id="creator-saved-list" class="saved-list muted small-note">Chưa có bản đồ nào được lưu.</div>
+          </div>
+        </aside>
+
+        <section class="panel board-stage" aria-label="Lưới biên tập Creator">
+          <div class="hud-bar">
+            <div class="hud-stat">
+              <span class="hud-label">Số mìn đã đặt</span>
+              <strong id="creator-hud-mines" class="hud-value accent">0 / 10</strong>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Start Cell</span>
+              <strong id="creator-hud-start" class="hud-value">(4, 4)</strong>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Logic Solvable</span>
+              <span id="creator-hud-logic" class="pill">Chưa kiểm tra</span>
+            </div>
+          </div>
+
+          <div class="tool-bar" role="toolbar" aria-label="Công cụ Creator">
+            <span class="tool-caption muted">Công cụ vẽ:</span>
+            <button type="button" class="tool-btn active" data-creator-tool="mine" id="creator-tool-mine">
+              Đặt / Xóa mìn (Click &amp; Drag)
+            </button>
+            <button type="button" class="tool-btn" data-creator-tool="start" id="creator-tool-start">
+              Chọn Start Cell (S)
+            </button>
+            <span class="tool-hint muted">Kéo chuột qua nhiều ô để tô hoặc xóa mìn liên tục</span>
+          </div>
+
+          <div class="board-wrapper">
+            <div id="creator-scroll-frame" class="board-scroll-frame">
+              <div id="creator-grid" class="ms-grid" role="grid" aria-label="Lưới biên tập bản đồ"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="view-solver" class="view hidden" aria-label="Solver &amp; Probability Analyzer">
+      <div class="play-layout">
+        <aside class="panel control-sidebar" aria-label="Điều khiển Solver &amp; Xác suất">
+          <div class="panel-header compact">
+            <h2>Solver &amp; Xác suất</h2>
+            <span class="pill" id="solver-loading-pill">Sẵn sàng</span>
+          </div>
+
+          <div class="control-group settings-box">
+            <label class="toggle-row">
+              <input id="solver-trust-flags" type="checkbox" />
+              <span>Tin cờ người chơi (<code>trustPlayerFlags</code>)</span>
+            </label>
+            <div id="solver-trust-warning" class="feedback warn-box hidden">
+              Cảnh báo: Kết quả phụ thuộc vào độ chính xác của các cờ do người chơi đặt.
+            </div>
+            <label class="toggle-row">
+              <input id="solver-allow-estimation" type="checkbox" checked />
+              <span>Cho phép ước lượng (<code>ESTIMATED</code>) nếu quá ngưỡng</span>
+            </label>
+          </div>
+
+          <div class="control-group custom-grid">
+            <div>
+              <label class="field-label" for="solver-max-states">Max States</label>
+              <input id="solver-max-states" type="number" min="1" max="200000" value="25000" />
+            </div>
+            <div>
+              <label class="field-label" for="solver-timeout">Timeout (s)</label>
+              <input id="solver-timeout" type="number" min="0.05" max="10" step="0.1" value="1.5" />
+            </div>
+            <div>
+              <label class="field-label" for="solver-max-comp-vars">Max Vars</label>
+              <input id="solver-max-comp-vars" type="number" min="1" max="50" value="28" />
+            </div>
+          </div>
+
+          <div class="action-buttons two-rows">
+            <button id="btn-solver-analyze" type="button" class="btn primary">Phân tích bàn hiện tại</button>
+            <button id="btn-solver-back-play" type="button" class="btn ghost">Quay lại Play</button>
+          </div>
+
+          <div class="legend-card control-group" id="solver-legend">
+            <strong>Chú giải trực quan</strong>
+            <ul class="legend-list">
+              <li><span class="swatch safe">✓</span> An toàn chắc chắn (Logic 0%)</li>
+              <li><span class="swatch mine">💣</span> Mìn chắc chắn (Logic 100%)</li>
+              <li><span class="swatch prob-low">%</span> Xác suất thấp (&le;20% • vẫn có rủi ro)</li>
+              <li><span class="swatch prob-mid">%</span> Xác suất trung bình (20%–50%)</li>
+              <li><span class="swatch prob-high">%</span> Xác suất cao (&gt;50%)</li>
+            </ul>
+            <p id="solver-nonfrontier-info" class="muted small-note" style="margin:6px 0 0;"></p>
+          </div>
+
+          <div id="solver-estimated-banner" class="feedback warn-box hidden"></div>
+          <div id="solver-unavailable-banner" class="feedback hidden"></div>
+          <div id="solver-summary-box" class="mini-card">
+            <p id="solver-summary-text" class="muted small-note" style="margin:0;">
+              Bấm “Phân tích bàn hiện tại” để xem suy luận logic, xác suất và từng bước giải. Xem Solver không trừ điểm Hint.
+            </p>
+            <div id="solver-techniques" class="tech-pills" style="margin-top:8px;"></div>
+          </div>
+        </aside>
+
+        <section class="panel board-stage" aria-label="Bảng trực quan xác suất và Solution Player">
+          <div class="hud-bar">
+            <div class="hud-stat">
+              <span class="hud-label">Solver Status</span>
+              <span id="solver-hud-status" class="pill">—</span>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Probability</span>
+              <span id="solver-hud-prob-status" class="pill">—</span>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Cấu hình hợp lệ</span>
+              <strong id="solver-hud-solutions" class="hud-value accent">—</strong>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Trạng thái duyệt</span>
+              <strong id="solver-hud-states" class="hud-value">0</strong>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-label">Thời gian</span>
+              <strong id="solver-hud-time" class="hud-value">0ms</strong>
+            </div>
+          </div>
+
+          <div class="board-wrapper">
+            <div id="solver-scroll-frame" class="board-scroll-frame">
+              <div id="solver-board-grid" class="ms-grid" role="grid" aria-label="Lưới trực quan Solver &amp; Xác suất"></div>
+            </div>
+          </div>
+
+          <!-- Solution Player -->
+          <div id="solution-player-panel" class="mini-card" style="margin-top:14px;">
+            <div class="panel-header compact" style="margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0;">Solution Player (Phát lại Step Trace — Không đổi bàn thật)</h3>
+                <span class="muted small-note" id="replay-step-counter">Bước 0 / 0</span>
+              </div>
+              <div class="replay-controls">
+                <button id="btn-replay-restart" type="button" class="btn-mini">⏮ Restart</button>
+                <button id="btn-replay-prev" type="button" class="btn-mini">◀ Trước</button>
+                <button id="btn-replay-play" type="button" class="btn-mini">▶ Phát</button>
+                <button id="btn-replay-next" type="button" class="btn-mini">Tiếp ▶</button>
+                <select id="replay-speed" aria-label="Tốc độ phát" style="width:auto;padding:3px 8px;">
+                  <option value="1600">0.5×</option>
+                  <option value="900" selected>1×</option>
+                  <option value="450">2×</option>
+                  <option value="220">4×</option>
+                </select>
+              </div>
+            </div>
+            <div class="replay-step-meta">
+              <span class="pill" id="replay-step-technique">—</span>
+              <span class="pill" id="replay-step-nature">—</span>
+            </div>
+            <p id="replay-step-explanation" class="small-note" style="margin:8px 0 4px;">
+              Chưa có bước giải để phát lại.
+            </p>
+            <div id="replay-step-refs" class="muted small-note"></div>
+            <div id="replay-step-list" class="tech-pills" style="margin-top:8px;"></div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="view-guide" class="view hidden">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Hướng dẫn chơi Minesweeper Studio (Classic Mode)</h2>
+            <p class="muted">Thao tác Desktop, Mobile và quy ước Phase 3.</p>
+          </div>
+          <span class="muted small-note">APP_BASE: <code id="ms-app-base">""</code></span>
+        </div>
+        <div class="info-grid">
+          <div class="mini-card">
+            <h3>Điều khiển Desktop</h3>
+            <ul>
+              <li><strong>Click trái:</strong> Mở ô (hoặc mở nhanh các ô lân cận nếu ô số đã đủ cờ và bật Chording).</li>
+              <li><strong>Click phải:</strong> Đánh dấu <code>Flagged ↔ Unmarked</code>; nếu bật chế độ <code>?</code> sẽ xoay <code>Unmarked → Flagged → Question → Unmarked</code>.</li>
+              <li><strong>Double-click / Click giữa trên ô số:</strong> Thực hiện Chording ngay cả khi chọn công cụ khác.</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h3>Điều khiển Mobile</h3>
+            <ul>
+              <li>Chuyển đổi nhanh giữa công cụ <strong>Mở ô (Reveal)</strong>, <strong>Cắm cờ (Flag)</strong> và <strong>Dấu hỏi (?)</strong> ngay phía trên bảng.</li>
+              <li>Bảng Expert (<code>30×16</code>) cuộn ngang mượt trong khung riêng, không kẹt cuộn trang.</li>
+              <li>Có thể nhấn giữ (~420ms) ở chế độ Mở ô để đánh dấu nhanh mà không làm ảnh hưởng thao tác cuộn.</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h3>Quy tắc Classic Mode</h3>
+            <ul>
+              <li>Random / Seeded Free Play mặc định dùng <code>SAFE_ZERO_REGION</code>, sinh mìn sau lượt mở đầu tiên.</li>
+              <li>Bộ đếm <strong>Mìn còn lại</strong> bằng <code>mineCount - flagCount</code>; dấu hỏi <code>?</code> không làm giảm bộ đếm.</li>
+              <li>Classic Mode không có khái niệm <code>ErrorPenalty</code>: đặt cờ chỉ để hỗ trợ suy luận, mở trúng mìn sẽ kết thúc ván (<code>LOST</code>).</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script src="static/app.js"></script>
+</body>
+</html>

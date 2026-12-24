@@ -37,6 +37,13 @@ def _load_sudoku_app() -> FastAPI:
     return sk_module.create_app()
 
 
+def _load_minesweeper_app() -> FastAPI:
+    if str(WORKSPACE_ROOT) not in sys.path:
+        sys.path.insert(0, str(WORKSPACE_ROOT))
+    ms_module = importlib.import_module("MinesweeperStudio.app.main")
+    return ms_module.create_app()
+
+
 def create_hub_app() -> FastAPI:
     app = FastAPI(title="Puzzle_Game Portal", version="1.0.0")
 
@@ -50,6 +57,8 @@ def create_hub_app() -> FastAPI:
     app.mount("/games/nonogram", ng_app)
     sk_app = _load_sudoku_app()
     app.mount("/games/sudoku", sk_app)
+    ms_app = _load_minesweeper_app()
+    app.mount("/games/minesweeper", ms_app)
 
     @app.get("/")
     def game_home() -> FileResponse:

@@ -1,0 +1,1 @@
+"""MinesweeperStudio tests package."""
