@@ -32,6 +32,7 @@ class _SessionRecord:
     level_name: str | None = None
     puzzle_signature: str | None = None
     restored: bool = False
+    abandoned: bool = False
     clock: Callable[[], float] = time.monotonic
     accumulated_seconds: float = 0.0
     playing_started_at: float | None = None
@@ -322,6 +323,8 @@ class GameplaySessionManager:
     def get_state(self, session_id: str) -> dict[str, Any]:
         rec = self._get_record(session_id)
         with rec.lock:
+            if rec.abandoned:
+                raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
             rec.refresh_elapsed()
             st = rec.engine.get_state()
             self._finalize_score_and_progress(rec, st)
@@ -330,6 +333,8 @@ class GameplaySessionManager:
     def get_score(self, session_id: str) -> dict[str, Any]:
         rec = self._get_record(session_id)
         with rec.lock:
+            if rec.abandoned:
+                raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
             rec.refresh_elapsed()
             st = rec.engine.get_state()
             self._finalize_score_and_progress(rec, st)
@@ -342,6 +347,8 @@ class GameplaySessionManager:
     def reveal(self, session_id: str, row: int, col: int) -> dict[str, Any]:
         rec = self._get_record(session_id)
         with rec.lock:
+            if rec.abandoned:
+                raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
             prev = rec.engine.game_status
             rec.refresh_elapsed()
             state = rec.engine.reveal_cell(row, col)
@@ -360,6 +367,8 @@ class GameplaySessionManager:
     ) -> dict[str, Any]:
         rec = self._get_record(session_id)
         with rec.lock:
+            if rec.abandoned:
+                raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
             prev = rec.engine.game_status
             rec.refresh_elapsed()
             normalized = mode.strip().lower()
@@ -381,6 +390,8 @@ class GameplaySessionManager:
     def chord(self, session_id: str, row: int, col: int) -> dict[str, Any]:
         rec = self._get_record(session_id)
         with rec.lock:
+            if rec.abandoned:
+                raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
             if not rec.chording_enabled:
                 raise ValueError("Chording is disabled in current game settings.")
             prev = rec.engine.game_status
@@ -401,6 +412,8 @@ class GameplaySessionManager:
     ) -> dict[str, Any]:
         rec = self._get_record(session_id)
         with rec.lock:
+            if rec.abandoned:
+                raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
             if question_mark_enabled is not None:
                 rec.engine.set_question_mark_enabled(question_mark_enabled)
             if chording_enabled is not None:
@@ -412,6 +425,8 @@ class GameplaySessionManager:
     def pause(self, session_id: str) -> dict[str, Any]:
         rec = self._get_record(session_id)
         with rec.lock:
+            if rec.abandoned:
+                raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
             prev = rec.engine.game_status
             rec.refresh_elapsed()
             rec.engine.pause()
@@ -422,6 +437,8 @@ class GameplaySessionManager:
     def resume(self, session_id: str) -> dict[str, Any]:
         rec = self._get_record(session_id)
         with rec.lock:
+            if rec.abandoned:
+                raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
             prev = rec.engine.game_status
             rec.engine.resume()
             rec.sync_timer_on_transition(prev, rec.engine.game_status)
@@ -431,6 +448,8 @@ class GameplaySessionManager:
     def restart(self, session_id: str, *, new_seed: int | None = None) -> dict[str, Any]:
         rec = self._get_record(session_id)
         with rec.lock:
+            if rec.abandoned:
+                raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
             state = rec.engine.restart(new_seed=new_seed)
             rec.reset_timer()
             state["elapsedSeconds"] = 0
@@ -439,20 +458,33 @@ class GameplaySessionManager:
 
     def abandon_session(self, session_id: str) -> dict[str, Any]:
         """Explicitly abandon an unfinished session without counting it as won/lost/completed."""
-        rec: _SessionRecord | None = None
         with self._registry_lock:
             rec = self._sessions.get(session_id)
-            if rec is not None:
-                if rec.engine.game_status in (GameStatus.WON, GameStatus.LOST):
+
+        if rec is not None:
+            with rec.lock:
+                if rec.abandoned:
+                    raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
+                if rec.engine.game_status in (GameStatus.WON, GameStatus.LOST) or rec.completion_recorded:
                     raise InvalidMoveError("Không thể hủy (abandon) một ván đã hoàn thành.")
-                self._sessions.pop(session_id, None)
+                rec.abandoned = True
+                with self._registry_lock:
+                    self._sessions.pop(session_id, None)
+                if self._persist_progress:
+                    ProgressManager().abandon_active_session(session_id, count_as_abandoned=True)
+                return {"sessionId": session_id, "abandoned": True}
 
         removed_disk = False
         if self._persist_progress:
             removed_disk = ProgressManager().abandon_active_session(session_id, count_as_abandoned=True)
-        if rec is None and not removed_disk:
+        if not removed_disk:
             raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
         return {"sessionId": session_id, "abandoned": True}
+
+    def clear_in_memory_cache(self) -> None:
+        """Clear cached in-memory sessions cleanly (used after backup restore so disk stays canonical)."""
+        with self._registry_lock:
+            self._sessions.clear()
 
     def request_hint(
         self,
@@ -465,6 +497,8 @@ class GameplaySessionManager:
         """Generate a Hint solely from observable GameState and apply deduplicated penalty."""
         rec = self._get_record(session_id)
         with rec.lock:
+            if rec.abandoned:
+                raise SessionNotFoundError(f"Gameplay session '{session_id}' not found.")
             status = rec.engine.game_status
             if status in (GameStatus.WON, GameStatus.LOST):
                 raise InvalidMoveError(f"Cannot request hint when game is {status.value}.")

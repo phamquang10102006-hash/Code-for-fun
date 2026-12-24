@@ -447,3 +447,295 @@ def test_phase9_frontend_assets_contain_recovery_import_export_and_confirms():
         "window.confirm",
     ):
         assert js_hook in js, f"Missing JS hook {js_hook}"
+
+
+def test_multi_session_ready_playing_paused_recovery_and_exact_adjacency():
+    clock = _FakeClock(200.0)
+    mgr1 = GameplaySessionManager(clock=clock)
+
+    s_ready = mgr1.create_session(
+        difficulty="custom",
+        width=5,
+        height=5,
+        mine_count=3,
+        play_mode="fixed",
+        mine_positions=[[0, 0], [0, 4], [4, 0]],
+        start_cell=[2, 2],
+    )["sessionId"]
+
+    s_playing = mgr1.create_session(
+        difficulty="custom",
+        width=5,
+        height=5,
+        mine_count=4,
+        play_mode="fixed",
+        mine_positions=[[0, 2], [1, 0], [1, 1], [1, 2]],
+        start_cell=[4, 4],
+    )["sessionId"]
+    play_before = mgr1.reveal(s_playing, 4, 4)["state"]
+    clock.advance(11.0)
+    mgr1.mark(s_playing, 1, 0, mode="flagged")  # persists 11s timer
+
+    s_paused = mgr1.create_session(
+        difficulty="custom",
+        width=5,
+        height=5,
+        mine_count=4,
+        play_mode="fixed",
+        mine_positions=[[0, 2], [1, 0], [1, 1], [1, 2]],
+        start_cell=[4, 4],
+    )["sessionId"]
+    mgr1.reveal(s_paused, 4, 4)
+    clock.advance(7.0)
+    mgr1.pause(s_paused)
+
+    # Long downtime + wall clock ticks while READY and PAUSED
+    clock.advance(300.0)
+
+    mgr2 = GameplaySessionManager(clock=clock)
+    r_ready = mgr2.get_state(s_ready)["state"]
+    r_playing = mgr2.get_state(s_playing)["state"]
+    r_paused = mgr2.get_state(s_paused)["state"]
+
+    # READY & PAUSED stay frozen across wall clock advance
+    clock.advance(25.0)
+    assert mgr2.get_state(s_ready)["state"]["gameStatus"] == "READY"
+    assert mgr2.get_state(s_ready)["state"]["elapsedSeconds"] == 0
+    assert mgr2.get_state(s_paused)["state"]["gameStatus"] == "PAUSED"
+    assert mgr2.get_state(s_paused)["state"]["elapsedSeconds"] == 7
+
+    # Exact revealed adjacency restored identically while unrevealed remain None
+    assert r_playing["gameStatus"] == "PLAYING"
+    assert r_playing["elapsedSeconds"] == 11
+    for rr, cc in play_before["revealedCells"]:
+        assert r_playing["adjacentMineCounts"][rr][cc] == play_before["adjacentMineCounts"][rr][cc]
+    assert r_playing["adjacentMineCounts"][0][2] is None
+
+
+def test_corrupt_snapshot_edge_cases_all_rejected_with_validation_error():
+    eng = MinesweeperEngine(width=5, height=5, mine_count=2, mine_positions=[[0, 0], [4, 4]], start_cell=[2, 2])
+    eng.reveal_cell(2, 2)
+    base = eng.export_internal_recovery_snapshot()
+
+    bad_variants = [
+        "not-a-dict",
+        {**base, "schemaVersion": True},
+        {**base, "schemaVersion": 99},
+        {**base, "width": True},
+        {**base, "height": "5"},
+        {**base, "mineCount": -1},
+        {**base, "minePositions": [[99, 0], [4, 4]]},
+        {**base, "minePositions": [[0, 0]]},  # count mismatch
+        {**base, "revealedCells": "bad"},
+        {**base, "revealedCells": [[True, 2]]},
+        {**base, "flaggedCells": [[10, 10]]},
+        {**base, "questionCells": [[2, 2]]},  # overlaps revealed
+        {**base, "gameStatus": "READY", "revealedCells": [[2, 2]]},
+        {**base, "firstClickPending": True, "revealedCells": [[2, 2]]},
+        {**base, "elapsedSeconds": -5},
+    ]
+    for idx, bad in enumerate(bad_variants):
+        try:
+            MinesweeperEngine.from_internal_recovery_snapshot(bad)
+            assert False, f"Variant #{idx} should have been rejected: {bad!r}"
+        except ValueError:
+            pass
+
+
+def test_concurrent_same_session_complete_abandon_races_remain_linearizable():
+    # 1. Two threads completing the same winning move concurrently -> single history entry & totalGames == 1
+    mgr_win = GameplaySessionManager()
+    sid_win = mgr_win.create_session(
+        difficulty="custom",
+        width=5,
+        height=5,
+        mine_count=4,
+        play_mode="fixed",
+        mine_positions=[[0, 2], [1, 0], [1, 1], [1, 2]],
+        start_cell=[4, 4],
+    )["sessionId"]
+    mgr_win.reveal(sid_win, 4, 4)
+    mgr_win.reveal(sid_win, 0, 0)  # leaves only (0, 1) safe
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(mgr_win.reveal, sid_win, 0, 1)
+        f2 = pool.submit(mgr_win.reveal, sid_win, 0, 1)
+        results = []
+        for f in (f1, f2):
+            try:
+                results.append(("ok", f.result()))
+            except Exception as exc:
+                results.append(("err", exc))
+
+    assert sum(1 for k, _ in results if k == "ok") >= 1
+    pm = ProgressManager()
+    assert pm.get_progress()["totalGames"] == 1
+    assert pm.get_progress()["wins"] == 1
+    assert len(pm.get_history()) == 1
+
+    # 2. Concurrent abandon + abandon on same session -> abandonedGames increments ONCE
+    sid_ab = mgr_win.create_session(
+        difficulty="custom", width=5, height=5, mine_count=2, play_mode="random"
+    )["sessionId"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fa = pool.submit(mgr_win.abandon_session, sid_ab)
+        fb = pool.submit(mgr_win.abandon_session, sid_ab)
+        ok_count = 0
+        for f in (fa, fb):
+            try:
+                f.result()
+                ok_count += 1
+            except SessionNotFoundError:
+                pass
+    assert ok_count == 1
+    assert pm.get_progress()["abandonedGames"] == 1
+
+    # 3. Concurrent complete vs abandon race -> strictly mutually exclusive (totalGames vs abandonedGames)
+    sid_race = mgr_win.create_session(
+        difficulty="custom",
+        width=5,
+        height=5,
+        mine_count=4,
+        play_mode="fixed",
+        mine_positions=[[0, 2], [1, 0], [1, 1], [1, 2]],
+        start_cell=[4, 4],
+    )["sessionId"]
+    mgr_win.reveal(sid_race, 4, 4)
+    mgr_win.reveal(sid_race, 0, 0)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fr = pool.submit(mgr_win.reveal, sid_race, 0, 1)
+        fa = pool.submit(mgr_win.abandon_session, sid_race)
+        for f in (fr, fa):
+            try:
+                f.result()
+            except Exception:
+                pass
+    p_after = pm.get_progress()
+    # totalGames had 1 prior win, abandonedGames had 1 prior abandon -> total combined increase must be strictly +1
+    assert (p_after["totalGames"] - 1) + (p_after["abandonedGames"] - 1) == 1
+
+
+def test_backup_restore_failures_rollback_and_active_session_resync(monkeypatch):
+    client = TestClient(app)
+
+    # Play 1 won game and take baseline backup
+    s1 = client.post(
+        "/api/play/new",
+        json={
+            "difficulty": "custom",
+            "width": 5,
+            "height": 5,
+            "mineCount": 1,
+            "playMode": "fixed",
+            "minePositions": [[0, 0]],
+            "startCell": [4, 4],
+        },
+    ).json()["sessionId"]
+    client.post(f"/api/play/{s1}/reveal", json={"row": 4, "col": 4})
+    assert client.get("/api/progress").json()["progress"]["totalGames"] == 1
+    valid_backup = client.get("/api/integrity/backup").json()
+
+    # Invalid backup payloads (wrong schemaVersion bool/99, corrupt active snapshot, missing history) must not touch disk
+    for bad_bundle in (
+        {"format": "minesweeper-studio-backup", "schemaVersion": True, "playerProgress": {}, "history": []},
+        {"format": "minesweeper-studio-backup", "schemaVersion": 99, "playerProgress": {}, "history": []},
+        {"format": "minesweeper-studio-backup", "schemaVersion": 1, "playerProgress": {}},
+        {
+            "format": "minesweeper-studio-backup",
+            "schemaVersion": 1,
+            "playerProgress": {"activeGames": {"x": {"recoverySnapshot": {"width": "bad"}}}},
+            "history": [],
+        },
+    ):
+        r = client.post("/api/integrity/restore", json={"bundle": bad_bundle})
+        assert r.status_code == 400
+    assert client.get("/api/progress").json()["progress"]["totalGames"] == 1
+
+    # Simulated mid-restore write failure rolls back all 3 files without data loss
+    from app.engine import progress_and_stats as ps_mod
+
+    orig_atomic = ps_mod.atomic_write_json
+    write_counter = {"n": 0}
+
+    def flaky_atomic(path, payload):
+        write_counter["n"] += 1
+        if write_counter["n"] == 2:
+            raise OSError("Simulated mid-restore disk failure")
+        return orig_atomic(path, payload)
+
+    monkeypatch.setattr(ps_mod, "atomic_write_json", flaky_atomic)
+    bad_mid = client.post("/api/integrity/restore", json={"bundle": valid_backup})
+    assert bad_mid.status_code == 400
+    monkeypatch.setattr(ps_mod, "atomic_write_json", orig_atomic)
+    assert client.get("/api/progress").json()["progress"]["totalGames"] == 1
+    assert len(client.get("/api/history").json()["history"]) == 1
+
+    # Start an active session AFTER baseline backup, then restore baseline -> RAM cache clears so orphaned session is gone
+    s_extra = client.post(
+        "/api/play/new",
+        json={"difficulty": "custom", "width": 5, "height": 5, "mineCount": 2, "playMode": "random"},
+    ).json()["sessionId"]
+    assert client.get(f"/api/play/{s_extra}").status_code == 200
+    assert client.post("/api/integrity/restore", json={"bundle": valid_backup}).status_code == 200
+    assert client.get(f"/api/play/{s_extra}").status_code == 404
+
+
+def test_import_export_layout_preservation_bundle_atomicity_and_progress_isolation():
+    client = TestClient(app)
+
+    # Record a completed game first to ensure level import never touches progress/history
+    sid = client.post(
+        "/api/play/new",
+        json={
+            "difficulty": "custom",
+            "width": 5,
+            "height": 5,
+            "mineCount": 1,
+            "playMode": "fixed",
+            "minePositions": [[0, 0]],
+            "startCell": [4, 4],
+        },
+    ).json()["sessionId"]
+    client.post(f"/api/play/{sid}/reveal", json={"row": 4, "col": 4})
+
+    created = client.post(
+        "/api/levels",
+        json={
+            "id": "roundtrip-fixed-1",
+            "name": "Roundtrip Fixed",
+            "width": 6,
+            "height": 6,
+            "mineCount": 3,
+            "playMode": "fixed",
+            "minePositions": [[0, 0], [0, 5], [5, 0]],
+            "startCell": [3, 3],
+        },
+    ).json()["level"]
+
+    exported = client.get("/api/levels/roundtrip-fixed-1/export").json()
+    reimported = client.post(
+        "/api/levels/import",
+        json={"payload": exported, "conflictPolicy": "rename"},
+    )
+    assert reimported.status_code == 200
+    new_lvl = reimported.json()["levels"][0]
+    assert new_lvl["minePositions"] == created["minePositions"]
+    assert new_lvl["startCell"] == created["startCell"]
+    assert new_lvl["puzzleSignature"] == created["puzzleSignature"]
+
+    # Multi-level bundle where item #2 is invalid must not leave item #1 behind on disk
+    bad_bundle = {
+        "schemaVersion": 1,
+        "format": "minesweeper-studio-bundle",
+        "levels": [
+            {**exported, "id": "bundle-atomic-1", "name": "Valid One"},
+            {**exported, "id": "bundle-atomic-2", "name": "Invalid Two", "width": 999},
+        ],
+    }
+    res_bad_bundle = client.post("/api/levels/import", json={"payload": bad_bundle})
+    assert res_bad_bundle.status_code == 400
+    assert client.get("/api/levels/bundle-atomic-1").status_code == 404
+
+    # Progress & history remain completely unchanged by level import/export
+    assert client.get("/api/progress").json()["progress"]["totalGames"] == 1
+    assert len(client.get("/api/history").json()["history"]) == 1

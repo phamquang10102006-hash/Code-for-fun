@@ -357,6 +357,8 @@ class LevelManager:
         width = int(payload["width"])
         height = int(payload["height"])
         mine_count = int(payload["mineCount"])
+        if width < 1 or width > 60 or height < 1 or height > 50:
+            raise LevelValidationError("Kích thước level phải thỏa mãn 1 ≤ width ≤ 60 và 1 ≤ height ≤ 50.")
         mine_positions = payload.get("minePositions")
         start_cell = payload.get("startCell")
         first_click_mode = str(payload.get("firstClickMode") or FirstClickMode.SAFE_ZERO_REGION.value)
@@ -561,10 +563,20 @@ class LevelManager:
             ):
                 raise LevelValidationError("startCell phải là [row: int, col: int].")
 
-        out = dict(raw)
-        if not str(out.get("name") or "").strip():
-            raise LevelValidationError("Tên level ('name') không được để trống.")
-        return out
+        if not isinstance(raw.get("name"), str) or not raw["name"].strip():
+            raise LevelValidationError("Tên level ('name') phải là chuỗi khác rỗng.")
+        if raw.get("id") is not None and not isinstance(raw["id"], str):
+            raise LevelValidationError("Trường 'id' phải là chuỗi.")
+        if raw.get("description") is not None and not isinstance(raw["description"], str):
+            raise LevelValidationError("Trường 'description' phải là chuỗi.")
+        if "published" in raw and not isinstance(raw["published"], bool):
+            raise LevelValidationError("Trường 'published' phải là boolean.")
+        if raw.get("seed") is not None and (isinstance(raw["seed"], bool) or not isinstance(raw["seed"], int)):
+            raise LevelValidationError("Trường 'seed' phải là số nguyên hoặc null.")
+        if raw.get("puzzleSignature") is not None and not isinstance(raw["puzzleSignature"], str):
+            raise LevelValidationError("Trường 'puzzleSignature' phải là chuỗi.")
+
+        return dict(raw)
 
     def import_levels(
         self,
@@ -601,7 +613,9 @@ class LevelManager:
 
         sanitized_items = [self._sanitize_import_item(item) for item in raw_levels]
 
-        imported: list[dict[str, Any]] = []
+        # Pre-flight validate every item & conflict decision before writing any file (all-or-nothing bundle)
+        planned_writes: list[tuple[str, bool, str | None, dict[str, Any]]] = []
+        seen_target_ids: set[str] = set()
         renamed_map: dict[str, str] = {}
 
         for item in sanitized_items:
@@ -617,10 +631,12 @@ class LevelManager:
             target_id = raw_id
             exists, kind, is_published = self._id_exists(raw_id)
 
-            if exists:
+            if exists or raw_id in seen_target_ids:
                 if kind == "builtin":
                     if conflict_policy == "rename":
                         target_id = self._next_available_id(raw_id)
+                        while target_id in seen_target_ids:
+                            target_id = f"{target_id}-x"
                         renamed_map[raw_id] = target_id
                     else:
                         raise LevelProtectedError(
@@ -631,6 +647,8 @@ class LevelManager:
                         raise LevelValidationError(f"Duplicate ID: Creator map '{raw_id}' đã tồn tại.")
                     if conflict_policy == "rename":
                         target_id = self._next_available_id(raw_id)
+                        while target_id in seen_target_ids:
+                            target_id = f"{target_id}-x"
                         renamed_map[raw_id] = target_id
                     else:
                         if is_published and not overwrite_published:
@@ -638,25 +656,33 @@ class LevelManager:
                                 f"Creator map '{raw_id}' đã xuất bản; cần overwritePublished=true để ghi đè."
                             )
                         target_id = raw_id
-                elif kind == "custom":
+                elif kind == "custom" or raw_id in seen_target_ids:
                     if conflict_policy == "reject":
                         raise LevelValidationError(f"Duplicate ID: Custom level '{raw_id}' đã tồn tại.")
                     if conflict_policy == "rename":
                         target_id = self._next_available_id(raw_id)
+                        while target_id in seen_target_ids:
+                            target_id = f"{target_id}-x"
                         renamed_map[raw_id] = target_id
                     elif is_published and not overwrite_published:
                         raise LevelProtectedError(
                             f"Custom level '{raw_id}' đã xuất bản; cần overwritePublished=true để ghi đè."
                         )
 
+            seen_target_ids.add(target_id)
             candidate_payload = {
                 **item,
                 "id": target_id,
                 "overwritePublished": bool(overwrite_published),
             }
-            if target_id == raw_id and exists and kind == "creator":
-                saved = self.update_custom_level(target_id, candidate_payload)
-            elif target_id == raw_id and exists and kind == "custom":
+            # Validate board & mine layout upfront before touching disk
+            self._validate_and_build_custom_record(target_id, candidate_payload, existing_created=None)
+            is_update = (target_id == raw_id) and exists and kind in ("creator", "custom")
+            planned_writes.append((target_id, is_update, kind, candidate_payload))
+
+        imported: list[dict[str, Any]] = []
+        for target_id, is_update, _, candidate_payload in planned_writes:
+            if is_update:
                 saved = self.update_custom_level(target_id, candidate_payload)
             else:
                 saved = self.create_custom_level(candidate_payload)

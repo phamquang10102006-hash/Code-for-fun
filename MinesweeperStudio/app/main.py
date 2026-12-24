@@ -576,8 +576,10 @@ def create_app() -> FastAPI:
     @app.post("/api/integrity/restore")
     def integrity_restore(req: BackupRestoreRequest) -> dict:
         try:
-            return _get_progress_manager().restore_backup(req.bundle)
-        except ValueError as exc:
+            res = _get_progress_manager().restore_backup(req.bundle)
+            sessions.clear_in_memory_cache()
+            return res
+        except (ValueError, OSError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return app

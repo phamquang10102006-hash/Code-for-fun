@@ -532,66 +532,128 @@ class MinesweeperEngine:
         """Rehydrate an active/paused engine cleanly from a validated backend recovery snapshot."""
         if not isinstance(data, dict):
             raise BoardValidationError("Recovery snapshot must be an object.")
-        schema_ver = int(data.get("schemaVersion", 1))
-        if schema_ver < 1 or schema_ver > 1:
+
+        def _req_int(val: Any, name: str, *, minimum: int | None = None) -> int:
+            if isinstance(val, bool) or not isinstance(val, int):
+                raise BoardValidationError(f"Recovery snapshot field '{name}' must be an integer.")
+            if minimum is not None and val < minimum:
+                raise BoardValidationError(f"Recovery snapshot field '{name}' must be >= {minimum}.")
+            return int(val)
+
+        def _parse_pairs(raw: Any, name: str) -> list[tuple[int, int]]:
+            if raw is None:
+                return []
+            if not isinstance(raw, list):
+                raise BoardValidationError(f"Recovery snapshot field '{name}' must be a list of [row, col].")
+            pairs: list[tuple[int, int]] = []
+            for idx, item in enumerate(raw):
+                if not isinstance(item, (list, tuple)) or len(item) != 2:
+                    raise BoardValidationError(
+                        f"Recovery snapshot field '{name}[{idx}]' must be [row, col]."
+                    )
+                r = _req_int(item[0], f"{name}[{idx}][0]")
+                c = _req_int(item[1], f"{name}[{idx}][1]")
+                pairs.append((r, c))
+            return pairs
+
+        schema_ver = _req_int(data.get("schemaVersion", 1), "schemaVersion")
+        if schema_ver != 1:
             raise BoardValidationError(f"Unsupported recovery snapshot schemaVersion: {schema_ver}.")
 
-        mines_placed = bool(data.get("minesPlaced", False))
-        mine_positions = data.get("minePositions")
-        if mines_placed and mine_positions is None:
-            raise BoardValidationError("Snapshot claims minesPlaced=True but minePositions is missing.")
-        if not mines_placed and mine_positions is not None:
+        for req_key in ("width", "height", "mineCount"):
+            if req_key not in data:
+                raise BoardValidationError(f"Recovery snapshot missing integer '{req_key}'.")
+        w = _req_int(data["width"], "width", minimum=1)
+        h = _req_int(data["height"], "height", minimum=1)
+        m = _req_int(data["mineCount"], "mineCount", minimum=0)
+
+        mines_placed = data.get("minesPlaced", False)
+        if not isinstance(mines_placed, bool):
+            raise BoardValidationError("Recovery snapshot field 'minesPlaced' must be boolean.")
+
+        raw_mines = data.get("minePositions")
+        mine_positions: list[tuple[int, int]] | None = None
+        if mines_placed:
+            if raw_mines is None:
+                raise BoardValidationError("Snapshot claims minesPlaced=True but minePositions is missing.")
+            mine_positions = _parse_pairs(raw_mines, "minePositions")
+        elif raw_mines is not None:
             mine_positions = None
 
-        for req_key in ("width", "height", "mineCount"):
-            if req_key not in data or isinstance(data[req_key], bool) or not isinstance(data[req_key], int):
-                raise BoardValidationError(f"Recovery snapshot missing valid integer '{req_key}'.")
+        raw_start = data.get("startCell")
+        start_cell: tuple[int, int] | None = None
+        if raw_start is not None:
+            parsed_start = _parse_pairs([raw_start], "startCell")
+            start_cell = parsed_start[0]
+
+        q_enabled = data.get("questionMarkEnabled", False)
+        reloc_enabled = data.get("allowFirstClickRelocation", False)
+        if not isinstance(q_enabled, bool) or not isinstance(reloc_enabled, bool):
+            raise BoardValidationError("Snapshot boolean flags must have boolean type.")
 
         eng = cls(
             difficulty=str(data.get("difficulty", "custom")),
-            width=int(data["width"]),
-            height=int(data["height"]),
-            mine_count=int(data["mineCount"]),
+            width=w,
+            height=h,
+            mine_count=m,
             first_click_mode=str(data.get("firstClickMode", FirstClickMode.SAFE_ZERO_REGION.value)),
-            allow_first_click_relocation=bool(data.get("allowFirstClickRelocation", False)),
-            question_mark_enabled=bool(data.get("questionMarkEnabled", False)),
+            allow_first_click_relocation=reloc_enabled,
+            question_mark_enabled=q_enabled,
             seed=None,
             mine_positions=mine_positions,
-            start_cell=data.get("startCell"),
+            start_cell=start_cell,
         )
 
         eff_mode_raw = data.get("effectiveFirstClickMode")
         if eff_mode_raw:
-            eng.effective_first_click_mode = FirstClickMode(str(eff_mode_raw).strip().upper())
+            try:
+                eng.effective_first_click_mode = FirstClickMode(str(eff_mode_raw).strip().upper())
+            except ValueError as exc:
+                raise BoardValidationError(f"Invalid effectiveFirstClickMode: {eff_mode_raw!r}") from exc
 
-        eng.first_click_pending = bool(data.get("firstClickPending", True))
+        fc_pending = data.get("firstClickPending", True)
+        if not isinstance(fc_pending, bool):
+            raise BoardValidationError("Recovery snapshot field 'firstClickPending' must be boolean.")
+        eng.first_click_pending = fc_pending
+
         fc_pos = data.get("firstClickPos")
         if fc_pos is not None:
-            eng._board.require_in_bounds(int(fc_pos[0]), int(fc_pos[1]))
-            eng.first_click_pos = (int(fc_pos[0]), int(fc_pos[1]))
+            parsed_fc = _parse_pairs([fc_pos], "firstClickPos")[0]
+            eng._board.require_in_bounds(*parsed_fc)
+            eng.first_click_pos = parsed_fc
 
-        status = GameStatus(str(data.get("gameStatus", GameStatus.READY.value)).strip().upper())
+        try:
+            status = GameStatus(str(data.get("gameStatus", GameStatus.READY.value)).strip().upper())
+        except ValueError as exc:
+            raise BoardValidationError(f"Invalid gameStatus in snapshot: {data.get('gameStatus')!r}") from exc
         eng.game_status = status
 
+        rev_pairs = _parse_pairs(data.get("revealedCells", []), "revealedCells")
+        if status == GameStatus.READY and rev_pairs:
+            raise BoardValidationError("Corrupt snapshot: READY state cannot have revealedCells.")
+        if eng.first_click_pending and rev_pairs:
+            raise BoardValidationError("Corrupt snapshot: firstClickPending=True cannot have revealedCells.")
+
         rev_set: set[tuple[int, int]] = set()
-        for p in data.get("revealedCells", []):
-            r, c = int(p[0]), int(p[1])
+        for r, c in rev_pairs:
             eng._board.require_in_bounds(r, c)
             if eng._board.is_mine(r, c) and status != GameStatus.LOST:
-                raise BoardValidationError(f"Corrupt snapshot: revealed cell ({r}, {c}) is a mine in {status.value} state.")
+                raise BoardValidationError(
+                    f"Corrupt snapshot: revealed cell ({r}, {c}) is a mine in {status.value} state."
+                )
             rev_set.add((r, c))
 
         flg_set: set[tuple[int, int]] = set()
-        for p in data.get("flaggedCells", []):
-            r, c = int(p[0]), int(p[1])
+        for r, c in _parse_pairs(data.get("flaggedCells", []), "flaggedCells"):
             eng._board.require_in_bounds(r, c)
             if (r, c) in rev_set:
-                raise BoardValidationError(f"Corrupt snapshot: cell ({r}, {c}) cannot be both revealed and flagged.")
+                raise BoardValidationError(
+                    f"Corrupt snapshot: cell ({r}, {c}) cannot be both revealed and flagged."
+                )
             flg_set.add((r, c))
 
         q_set: set[tuple[int, int]] = set()
-        for p in data.get("questionCells", []):
-            r, c = int(p[0]), int(p[1])
+        for r, c in _parse_pairs(data.get("questionCells", []), "questionCells"):
             eng._board.require_in_bounds(r, c)
             if (r, c) in rev_set or (r, c) in flg_set:
                 raise BoardValidationError(f"Corrupt snapshot: cell ({r}, {c}) overlaps revealed/flagged.")
@@ -603,17 +665,31 @@ class MinesweeperEngine:
 
         exp_cell = data.get("explodedCell")
         if exp_cell is not None:
-            er, ec = int(exp_cell[0]), int(exp_cell[1])
+            er, ec = _parse_pairs([exp_cell], "explodedCell")[0]
             eng._board.require_in_bounds(er, ec)
             eng.exploded_cell = (er, ec)
 
-        eng.set_elapsed_seconds(max(0, int(data.get("elapsedSeconds", 0))))
-        eng.reveal_actions = max(0, int(data.get("revealActions", 0)))
-        eng.hints_used = max(0, int(data.get("hintsUsed", 0)))
-        eng.hint_penalty_per_hint = max(0, int(data.get("hintPenaltyPerHint", 5)))
-        eng.hint_penalty = max(0, int(data.get("hintPenalty", eng.hints_used * eng.hint_penalty_per_hint)))
-        eng.hint_history = list(data.get("hintHistory", []))
-        eng._charged_hint_signatures = set(str(s) for s in data.get("chargedHintSignatures", []))
-        eng.score = max(0, int(data.get("score", 0)))
-        eng.auto_applied_actions = list(data.get("autoAppliedActions", []))
+        elapsed_s = _req_int(data.get("elapsedSeconds", 0), "elapsedSeconds", minimum=0)
+        if status == GameStatus.READY and elapsed_s != 0:
+            raise BoardValidationError("Corrupt snapshot: READY state must have elapsedSeconds == 0.")
+        eng.set_elapsed_seconds(elapsed_s)
+        eng.reveal_actions = _req_int(data.get("revealActions", 0), "revealActions", minimum=0)
+        eng.hints_used = _req_int(data.get("hintsUsed", 0), "hintsUsed", minimum=0)
+        eng.hint_penalty_per_hint = _req_int(
+            data.get("hintPenaltyPerHint", 5), "hintPenaltyPerHint", minimum=0
+        )
+        eng.hint_penalty = _req_int(
+            data.get("hintPenalty", eng.hints_used * eng.hint_penalty_per_hint),
+            "hintPenalty",
+            minimum=0,
+        )
+        raw_hint_hist = data.get("hintHistory", [])
+        raw_sigs = data.get("chargedHintSignatures", [])
+        raw_auto = data.get("autoAppliedActions", [])
+        if not isinstance(raw_hint_hist, list) or not isinstance(raw_sigs, list) or not isinstance(raw_auto, list):
+            raise BoardValidationError("Snapshot hintHistory / chargedHintSignatures / autoAppliedActions must be lists.")
+        eng.hint_history = list(raw_hint_hist)
+        eng._charged_hint_signatures = set(str(s) for s in raw_sigs)
+        eng.score = _req_int(data.get("score", 0), "score", minimum=0)
+        eng.auto_applied_actions = list(raw_auto)
         return eng
